@@ -1,13 +1,14 @@
 :root {
   font-family:
-    'Inter Tight', 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif;
+    'Aptos', 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif;
   line-height: 1.5;
   font-weight: 400;
-  color: #e2e8f0;
+  color: #eaf0ff;
   background:
-    radial-gradient(circle at top, rgba(245, 158, 11, 0.14), transparent 32%),
-    radial-gradient(circle at bottom left, rgba(14, 165, 233, 0.12), transparent 28%),
-    linear-gradient(180deg, #020617 0%, #0f172a 50%, #111827 100%);
+    radial-gradient(circle at 28% 30%, rgba(113, 151, 255, 0.16), transparent 20%),
+    radial-gradient(circle at 64% 42%, rgba(17, 74, 215, 0.26), transparent 18%),
+    radial-gradient(circle at 44% 72%, rgba(8, 28, 73, 0.42), transparent 28%),
+    linear-gradient(135deg, #74859a 0%, #5f748b 22%, #4a6785 44%, #3b5775 62%, #324a66 100%);
   font-synthesis: none;
   text-rendering: optimizeLegibility;
   -webkit-font-smoothing: antialiased;
@@ -24,21 +25,38 @@ html {
 }
 
 body {
+  position: relative;
   min-width: 320px;
   min-height: 100vh;
   margin: 0;
+  overflow-x: hidden;
 }
 
-body::before {
+body::before,
+body::after {
   content: '';
   position: fixed;
   inset: 0;
   pointer-events: none;
-  background-image:
-    linear-gradient(rgba(255, 255, 255, 0.018) 1px, transparent 1px),
-    linear-gradient(90deg, rgba(255, 255, 255, 0.018) 1px, transparent 1px);
-  background-size: 32px 32px;
-  mask-image: radial-gradient(circle at center, black, transparent 78%);
+}
+
+body::before {
+  background:
+    radial-gradient(circle at 46% 44%, rgba(15, 63, 199, 0.52), transparent 14%),
+    radial-gradient(circle at 54% 52%, rgba(16, 57, 188, 0.44), transparent 20%),
+    radial-gradient(circle at 34% 72%, rgba(72, 160, 255, 0.2), transparent 16%);
+  filter: blur(70px);
+  opacity: 0.75;
+  animation: ambientShift 18s ease-in-out infinite alternate;
+}
+
+body::after {
+  background:
+    linear-gradient(rgba(255, 255, 255, 0.04) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(255, 255, 255, 0.04) 1px, transparent 1px);
+  background-size: 28px 28px;
+  mask-image: radial-gradient(circle at center, black, transparent 80%);
+  opacity: 0.22;
 }
 
 button,
@@ -53,5 +71,16 @@ button {
 }
 
 #root {
+  position: relative;
   min-height: 100vh;
+}
+
+@keyframes ambientShift {
+  0% {
+    transform: translate3d(-1.5%, -1%, 0) scale(1);
+  }
+
+  100% {
+    transform: translate3d(2.5%, 1.2%, 0) scale(1.08);
+  }
 }

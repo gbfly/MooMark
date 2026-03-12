@@ -1,0 +1,63 @@
+<svg width="1024" height="1024" viewBox="0 0 1024 1024" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <linearGradient id="tileGradient" x1="230" y1="170" x2="836" y2="860" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#13D5D1"/>
+      <stop offset="0.34" stop-color="#159FD8"/>
+      <stop offset="0.72" stop-color="#1D57D2"/>
+      <stop offset="1" stop-color="#2439B7"/>
+    </linearGradient>
+    <radialGradient id="glossGradient" cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" gradientTransform="translate(742 244) rotate(130) scale(468 390)">
+      <stop offset="0" stop-color="#FFFFFF" stop-opacity="0.42"/>
+      <stop offset="0.48" stop-color="#FFFFFF" stop-opacity="0.12"/>
+      <stop offset="1" stop-color="#FFFFFF" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="depthGradient" cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" gradientTransform="translate(282 790) rotate(-33) scale(432 372)">
+      <stop offset="0" stop-color="#0A717E" stop-opacity="0.30"/>
+      <stop offset="1" stop-color="#0A717E" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="badgeGradient" x1="548" y1="472" x2="736" y2="678" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#1CC8D2"/>
+      <stop offset="0.55" stop-color="#167ED5"/>
+      <stop offset="1" stop-color="#2046BC"/>
+    </linearGradient>
+    <filter id="cardShadow" x="82" y="88" width="860" height="860" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB">
+      <feOffset dy="20"/>
+      <feGaussianBlur stdDeviation="18"/>
+      <feColorMatrix type="matrix" values="0 0 0 0 0.0392157 0 0 0 0 0.247059 0 0 0 0 0.403922 0 0 0 0.28 0"/>
+      <feBlend in2="SourceGraphic" result="shape"/>
+    </filter>
+    <filter id="symbolShadow" x="300" y="214" width="450" height="500" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB">
+      <feOffset dy="8"/>
+      <feGaussianBlur stdDeviation="8"/>
+      <feColorMatrix type="matrix" values="0 0 0 0 0.0235294 0 0 0 0 0.215686 0 0 0 0 0.368627 0 0 0 0.20 0"/>
+      <feBlend in2="SourceGraphic" result="shape"/>
+    </filter>
+    <filter id="badgeShadow" x="492" y="404" width="314" height="314" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB">
+      <feOffset dy="8"/>
+      <feGaussianBlur stdDeviation="8"/>
+      <feColorMatrix type="matrix" values="0 0 0 0 0.0156863 0 0 0 0 0.2 0 0 0 0 0.388235 0 0 0 0.24 0"/>
+      <feBlend in2="SourceGraphic" result="shape"/>
+    </filter>
+  </defs>
+
+  <g filter="url(#cardShadow)">
+    <rect x="112" y="112" width="800" height="800" rx="168" fill="url(#tileGradient)"/>
+    <rect x="112" y="112" width="800" height="800" rx="168" fill="url(#glossGradient)"/>
+    <rect x="112" y="112" width="800" height="800" rx="168" fill="url(#depthGradient)"/>
+    <rect x="120" y="120" width="784" height="784" rx="160" stroke="#FFFFFF" stroke-opacity="0.16" stroke-width="10"/>
+    <path d="M196 298C196 222.889 256.889 162 332 162H702C777.111 162 838 222.889 838 298V300C838 313.255 827.255 324 814 324H220C206.745 324 196 313.255 196 300V298Z" fill="#FFFFFF" fill-opacity="0.06"/>
+  </g>
+
+  <g filter="url(#symbolShadow)">
+    <path fill-rule="evenodd" clip-rule="evenodd" d="M344 320C344 286.863 370.863 260 404 260H626C659.137 260 686 286.863 686 320V512C686 545.137 659.137 572 626 572H564V620C564 653.137 537.137 680 504 680H404C370.863 680 344 653.137 344 620V320ZM420 338V494H610V338H420Z" fill="#F8FDFF"/>
+    <path d="M470 494L536.998 394.104C540.479 388.913 548.1 388.841 551.678 393.965L591.517 451.006C594.976 455.961 602.319 456.079 605.934 451.238L628.379 421.183C631.887 416.485 638.961 416.485 642.469 421.183L688 482.163V494H470Z" fill="#F8FDFF"/>
+    <circle cx="614" cy="402" r="20" fill="#F8FDFF"/>
+  </g>
+
+  <g filter="url(#badgeShadow)">
+    <circle cx="636" cy="570" r="118" fill="url(#badgeGradient)"/>
+    <circle cx="636" cy="570" r="109" stroke="#FFFFFF" stroke-width="14"/>
+    <path d="M575 510L599 624L636 551L674 624L698 510" stroke="#FFFFFF" stroke-width="24" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M567 490C584 474 607 464 632 464C678 464 718 497 730 541" stroke="#FFFFFF" stroke-opacity="0.24" stroke-width="10" stroke-linecap="round"/>
+  </g>
+</svg>

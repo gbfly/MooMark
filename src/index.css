@@ -1,14 +1,25 @@
 :root {
-  font-family:
-    'Aptos', 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif;
+  --bg: #0b1017;
+  --bg-elevated: #0e1420;
+  --panel-bg: #121a27;
+  --panel-muted: #0f1622;
+  --surface-1: #0f1724;
+  --surface-2: #141f2f;
+  --border-base: #1f2e41;
+  --border-strong: #26364a;
+  --text-main: #e6edf7;
+  --text-dim: #b4c1d4;
+  --text-muted: #8a98ad;
+  --accent: #9fb3cc;
+  --accent-soft: #d7e1ee;
+  --focus-ring: rgba(159, 179, 204, 0.24);
+  --ok: #90d7b2;
+  --error: #f2a6b8;
+  --shadow-sm: 0 3px 10px rgba(0, 0, 0, 0.16);
+  font-family: 'Aptos', 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif;
   line-height: 1.5;
   font-weight: 400;
-  color: #eaf0ff;
-  background:
-    radial-gradient(circle at 28% 30%, rgba(113, 151, 255, 0.16), transparent 20%),
-    radial-gradient(circle at 64% 42%, rgba(17, 74, 215, 0.26), transparent 18%),
-    radial-gradient(circle at 44% 72%, rgba(8, 28, 73, 0.42), transparent 28%),
-    linear-gradient(135deg, #74859a 0%, #5f748b 22%, #4a6785 44%, #3b5775 62%, #324a66 100%);
+  color: var(--text-main);
   font-synthesis: none;
   text-rendering: optimizeLegibility;
   -webkit-font-smoothing: antialiased;
@@ -19,44 +30,20 @@
   box-sizing: border-box;
 }
 
-html {
+html,
+body {
   min-width: 320px;
   min-height: 100%;
 }
 
 body {
-  position: relative;
-  min-width: 320px;
-  min-height: 100vh;
   margin: 0;
   overflow-x: hidden;
-}
-
-body::before,
-body::after {
-  content: '';
-  position: fixed;
-  inset: 0;
-  pointer-events: none;
-}
-
-body::before {
   background:
-    radial-gradient(circle at 46% 44%, rgba(15, 63, 199, 0.52), transparent 14%),
-    radial-gradient(circle at 54% 52%, rgba(16, 57, 188, 0.44), transparent 20%),
-    radial-gradient(circle at 34% 72%, rgba(72, 160, 255, 0.2), transparent 16%);
-  filter: blur(70px);
-  opacity: 0.75;
-  animation: ambientShift 18s ease-in-out infinite alternate;
-}
-
-body::after {
-  background:
-    linear-gradient(rgba(255, 255, 255, 0.04) 1px, transparent 1px),
-    linear-gradient(90deg, rgba(255, 255, 255, 0.04) 1px, transparent 1px);
-  background-size: 28px 28px;
-  mask-image: radial-gradient(circle at center, black, transparent 80%);
-  opacity: 0.22;
+    radial-gradient(circle at 18% 18%, rgba(166, 186, 212, 0.06), transparent 24%),
+    radial-gradient(circle at 84% 8%, rgba(130, 151, 180, 0.05), transparent 20%),
+    linear-gradient(160deg, var(--bg) 0%, var(--bg-elevated) 100%);
+  color: var(--text-main);
 }
 
 button,
@@ -71,16 +58,6 @@ button {
 }
 
 #root {
-  position: relative;
   min-height: 100vh;
-}
-
-@keyframes ambientShift {
-  0% {
-    transform: translate3d(-1.5%, -1%, 0) scale(1);
-  }
-
-  100% {
-    transform: translate3d(2.5%, 1.2%, 0) scale(1.08);
-  }
+  padding: 4px 0;
 }

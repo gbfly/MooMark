@@ -203,8 +203,8 @@ function App() {
   const [notice, setNotice] = useState<NoticeState | null>({
     kind: 'info',
     text: IS_TAURI
-      ? '先选择图片，再调整平铺水印参数并导出到新文件夹。'
-      : '浏览器模式会直接下载处理后的图片；桌面模式可导出到新文件夹。',
+      ? '先导入图片，再调整水印参数并导出到新的文件夹。'
+      : '浏览器模式会直接下载处理后的图片；桌面模式可导出到新的文件夹。',
   })
   const [isImporting, setIsImporting] = useState(false)
   const [exportState, setExportState] = useState<ExportState>({
@@ -541,7 +541,7 @@ function App() {
       await message(
         failed === 0
           ? `成功导出 ${successful} 张图片。`
-          : `成功 ${successful} 张，失败 ${failed} 张。请查看下方结果列表。`,
+          : `成功 ${successful} 张，失败 ${failed} 张。请查看结果列表。`,
         {
           title: '导出完成',
           kind: failed === 0 ? 'info' : 'warning',
@@ -574,6 +574,49 @@ function App() {
         ? '完成'
         : '状态'
 
+  const hasImages = images.length > 0
+  const hasWatermarkText = settings.text.trim().length > 0
+  const activeImageIndex = currentImage
+    ? images.findIndex((image) => image.id === currentImage.id) + 1
+    : 0
+  const outputReady = IS_TAURI ? Boolean(outputDir) : true
+  const exportReady = hasImages && hasWatermarkText && outputReady
+  const exportPhaseLabel =
+    exportState.status === 'running'
+      ? '进行中'
+      : exportState.status === 'done'
+        ? '已完成'
+        : '待执行'
+  const previewSummary = currentImage
+    ? `${currentImage.width} × ${currentImage.height} · ${toDisplayFormat(
+        currentImage.name,
+      )} · ${formatFileSize(currentImage.sizeBytes)}`
+    : '导入图片后在这里确认效果'
+  const outputStatusTitle = IS_TAURI
+    ? outputDir
+      ? '输出目录已就绪'
+      : '等待选择输出目录'
+    : '浏览器下载模式'
+  const outputStatusDetail = IS_TAURI
+    ? outputDir ?? '导出到新文件夹，不覆盖原图'
+    : '处理后直接下载'
+  const exportActionTitle = exportReady
+    ? '当前批次可以直接导出'
+    : '还差一步完成准备'
+  const exportActionDetail =
+    exportState.status === 'running'
+      ? `正在处理 ${exportState.current}/${exportState.total}`
+      : !hasImages
+        ? '先导入图片'
+        : !hasWatermarkText
+          ? '先输入水印文字'
+          : !outputReady
+            ? '先选择输出目录'
+            : '确认预览后即可导出'
+  const currentPreviewLabel = currentImage
+    ? `${activeImageIndex}/${images.length} · ${currentImage.name}`
+    : '未选中'
+
   return (
     <div className="app-shell">
       <input
@@ -585,355 +628,379 @@ function App() {
         onChange={handleBrowserFileChange}
       />
 
-      <header className="topbar">
-        <div className="brand-block">
-          <p className="eyebrow">Desktop Watermarker</p>
-          <h1>watermarker</h1>
-          <p className="hero-copy">
-            选择 PNG 或 JPG 图片，实时预览平铺文字水印，并批量导出到新文件夹。
-          </p>
-        </div>
-
-        <div className="command-dock">
-          <div className="dock-metrics">
-            <div className="metric-pill">
-              <span>图片</span>
-              <strong>{images.length}</strong>
-            </div>
-            <div className="metric-pill metric-pill-success">
-              <span>成功</span>
-              <strong>{successCount}</strong>
-            </div>
-            <div className="metric-pill metric-pill-danger">
-              <span>失败</span>
-              <strong>{failureCount}</strong>
-            </div>
-          </div>
-
-          <div className="hero-actions">
-            <button
-              className="primary-button"
-              type="button"
-              onClick={() => void handlePickImages()}
-              disabled={isImporting || exportState.status === 'running'}
-            >
-              {isImporting ? '载入中...' : '选择图片'}
-            </button>
-            <button
-              className="ghost-button"
-              type="button"
-              onClick={() => void clearImages()}
-              disabled={images.length === 0 || exportState.status === 'running'}
-            >
-              清空列表
-            </button>
-            <button
-              className="primary-button"
-              type="button"
-              onClick={() => void handleExport()}
-              disabled={
-                exportState.status === 'running' ||
-                images.length === 0 ||
-                !settings.text.trim()
-              }
-            >
-              {IS_TAURI ? '导出结果' : '下载结果'}
-            </button>
-          </div>
-        </div>
-      </header>
-
-      {notice ? (
-        <section className={`notice notice-${notice.kind}`}>
-          <span className="notice-label">{noticeLabel}</span>
-          <strong>{notice.text}</strong>
-        </section>
-      ) : null}
-
-      <main className="workspace">
-        <aside className="left-column">
-          <section className="panel panel-list">
-            <div className="panel-heading">
-              <div>
-                <p className="panel-kicker">Images</p>
-                <h2>图片列表</h2>
-              </div>
-              <span className="count-chip">{images.length}</span>
+      <main className="workspace-shell">
+        <section className="workspace-status">
+          <div className="status-bar">
+            <div className="status-copy">
+              <span className="brand-mark">WMARKER</span>
+              <h1>批量水印工作台</h1>
             </div>
 
-            {images.length === 0 ? (
-              <div className="empty-state">
-                <p>还没有图片。</p>
-                <span>支持 PNG、JPG、JPEG，多选后会批量导出。</span>
-              </div>
-            ) : (
-              <div className="image-list">
-                {images.map((image) => {
-                  const active = image.id === currentImageId
-
-                  return (
-                    <div
-                      key={image.id}
-                      className={`image-card ${active ? 'image-card-active' : ''}`}
-                      onClick={() => setCurrentImageId(image.id)}
-                      onKeyDown={(event) => {
-                        if (event.key === 'Enter' || event.key === ' ') {
-                          event.preventDefault()
-                          setCurrentImageId(image.id)
-                        }
-                      }}
-                      role="button"
-                      tabIndex={0}
-                    >
-                      <div className="image-card-top">
-                        <div>
-                          <strong>{image.name}</strong>
-                          <span>
-                            {image.width} x {image.height} ·{' '}
-                            {toDisplayFormat(image.name)}
-                          </span>
-                        </div>
-                        <button
-                          className="remove-button"
-                          type="button"
-                          onClick={(event) => {
-                            event.stopPropagation()
-                            removeImage(image.id)
-                          }}
-                          aria-label={`移除 ${image.name}`}
-                        >
-                          ×
-                        </button>
-                      </div>
-
-                      <div className="image-card-meta">
-                        <span>{formatFileSize(image.sizeBytes)}</span>
-                        {active ? <em>当前预览</em> : null}
-                      </div>
-                    </div>
-                  )
-                })}
-              </div>
-            )}
-          </section>
-
-          <section className="panel panel-export">
-            <div className="panel-heading">
-              <div>
-                <p className="panel-kicker">Export</p>
-                <h2>导出</h2>
-              </div>
-              <span className="meta-chip">
-                {exportState.status === 'running' ? '进行中' : '待执行'}
+            <div className="status-inline">
+              <span className="status-item">
+                <em>图片</em>
+                <strong>{images.length}</strong>
               </span>
+              <span className="status-item">
+                <em>预览</em>
+                <strong>{currentPreviewLabel}</strong>
+              </span>
+              <span className="status-item">
+                <em>导出</em>
+                <strong>{exportPhaseLabel}</strong>
+              </span>
+              {notice ? (
+                <span className={`status-note status-note-${notice.kind}`}>
+                  <em>{noticeLabel}</em>
+                  <strong>{notice.text}</strong>
+                </span>
+              ) : null}
             </div>
-
-            <div className="output-box">
-              {IS_TAURI ? (
-                <>
-                  <p>{outputDir ?? '尚未选择输出文件夹'}</p>
-                  <button
-                    className="ghost-button output-button"
-                    type="button"
-                    onClick={() => void handlePickOutputDir()}
-                    disabled={exportState.status === 'running'}
-                  >
-                    选择输出文件夹
-                  </button>
-                </>
-              ) : (
-                <p>浏览器模式会直接下载文件，不覆盖原图。</p>
-              )}
-            </div>
-
-            <button
-              className="primary-button export-button"
-              type="button"
-              onClick={() => void handleExport()}
-              disabled={
-                exportState.status === 'running' ||
-                images.length === 0 ||
-                !settings.text.trim()
-              }
-            >
-              {exportButtonLabel}
-            </button>
-
-            <div className="export-summary">
-              <span>成功 {successCount}</span>
-              <span>失败 {failureCount}</span>
-            </div>
-          </section>
-        </aside>
-
-        <section className="control-column">
-          <section className="panel panel-controls">
-            <div className="panel-heading">
-              <div>
-                <p className="panel-kicker">Watermark</p>
-                <h2>水印参数</h2>
-              </div>
-              <span className="meta-chip">自动适配</span>
-            </div>
-
-            <label className="field">
-              <span>水印文字</span>
-              <input
-                type="text"
-                value={settings.text}
-                maxLength={60}
-                placeholder="输入水印内容"
-                onChange={(event) => updateSetting('text', event.target.value)}
-              />
-            </label>
-
-            <div className="auto-density-note">
-              水印会根据字号和图片尺寸自动调整平铺密度，字号越大，间距会自动变疏。
-            </div>
-
-            <div className="field-grid">
-              <label className="field slider-field">
-                <div className="field-head">
-                  <span>字号</span>
-                  <strong>{settings.fontSize}px</strong>
-                </div>
-                <input
-                  type="range"
-                  min="24"
-                  max="180"
-                  step="2"
-                  value={settings.fontSize}
-                  onChange={(event) =>
-                    updateSetting('fontSize', Number(event.target.value))
-                  }
-                />
-              </label>
-
-              <label className="field slider-field">
-                <div className="field-head">
-                  <span>透明度</span>
-                  <strong>{Math.round(settings.opacity * 100)}%</strong>
-                </div>
-                <input
-                  type="range"
-                  min="0.1"
-                  max="1"
-                  step="0.05"
-                  value={settings.opacity}
-                  onChange={(event) =>
-                    updateSetting('opacity', Number(event.target.value))
-                  }
-                />
-              </label>
-            </div>
-
-            <div className="field-grid">
-              <label className="field slider-field">
-                <div className="field-head">
-                  <span>旋转角度</span>
-                  <strong>{settings.rotation}°</strong>
-                </div>
-                <input
-                  type="range"
-                  min="-90"
-                  max="90"
-                  step="1"
-                  value={settings.rotation}
-                  onChange={(event) =>
-                    updateSetting('rotation', Number(event.target.value))
-                  }
-                />
-              </label>
-
-              <div className="field field-readonly">
-                <span>密度模式</span>
-                <strong>自动活动</strong>
-              </div>
-            </div>
-
-            <div className="field-grid compact-grid">
-              <label className="field color-field">
-                <span>颜色</span>
-                <div className="color-field-row">
-                  <input
-                    className="color-input"
-                    type="color"
-                    value={settings.color}
-                    onChange={(event) => updateSetting('color', event.target.value)}
-                  />
-                  <strong>{settings.color.toUpperCase()}</strong>
-                </div>
-              </label>
-
-              <div className="field field-readonly">
-                <span>当前图片</span>
-                <strong>{currentImage ? currentImage.name : '未选择'}</strong>
-              </div>
-            </div>
-          </section>
-
-          <section className="panel panel-results">
-            <div className="panel-heading">
-              <div>
-                <p className="panel-kicker">Results</p>
-                <h2>导出结果</h2>
-              </div>
-            </div>
-
-            {exportState.results.length === 0 ? (
-              <div className="empty-state">
-                <p>导出后会在这里显示结果。</p>
-                <span>失败项不会阻断其他图片继续处理。</span>
-              </div>
-            ) : (
-              <div className="result-list">
-                {exportState.results.map((result) => (
-                  <div
-                    key={`${result.imageName}-${result.detail}`}
-                    className={`result-row result-${result.status}`}
-                  >
-                    <div>
-                      <strong>{result.imageName}</strong>
-                      <span>{result.detail}</span>
-                    </div>
-                    <em>{result.status === 'success' ? '成功' : '失败'}</em>
-                  </div>
-                ))}
-              </div>
-            )}
-          </section>
+          </div>
         </section>
 
-        <section className="preview-column">
-          <section className="panel preview-panel">
-            <div className="panel-heading">
-              <div>
-                <p className="panel-kicker">Preview</p>
-                <h2>实时预览</h2>
+        <section className="workspace">
+          <aside className="left-column">
+            <section className="panel panel-list">
+              <div className="panel-heading panel-heading-compact">
+                <div>
+                  <span className="panel-eyebrow">素材库</span>
+                  <h2>图片资源</h2>
+                </div>
+                <span className="count-chip">{images.length}</span>
               </div>
-              {currentImage ? (
-                <span className="meta-chip">
-                  {currentImage.width} x {currentImage.height}
-                </span>
-              ) : (
-                <span className="meta-chip">等待图片</span>
-              )}
-            </div>
 
-            <div className="preview-stage">
-              {currentImage ? (
-                <canvas ref={canvasRef} className="preview-canvas" />
+              <div className="library-actions">
+                <button
+                  className="primary-button"
+                  type="button"
+                  onClick={() => void handlePickImages()}
+                  disabled={isImporting || exportState.status === 'running'}
+                >
+                  {isImporting ? '载入中...' : '导入图片'}
+                </button>
+                <button
+                  className="ghost-button"
+                  type="button"
+                  onClick={() => void clearImages()}
+                  disabled={images.length === 0 || exportState.status === 'running'}
+                >
+                  清空
+                </button>
+              </div>
+
+              {images.length === 0 ? (
+                <div className="empty-state">
+                  <p>还没有图片。</p>
+                  <span>支持 PNG、JPG、JPEG</span>
+                </div>
               ) : (
-                <div className="preview-placeholder">
-                  <strong>选择一张图片开始预览</strong>
-                  <span>当前参数会同步应用到自动密度的批量导出。</span>
+                <div className="image-list">
+                  {images.map((image) => {
+                    const active = image.id === currentImageId
+
+                    return (
+                      <div
+                        key={image.id}
+                        className={`image-card ${active ? 'image-card-active' : ''}`}
+                        onClick={() => setCurrentImageId(image.id)}
+                        onKeyDown={(event) => {
+                          if (event.key === 'Enter' || event.key === ' ') {
+                            event.preventDefault()
+                            setCurrentImageId(image.id)
+                          }
+                        }}
+                        role="button"
+                        tabIndex={0}
+                      >
+                        <div className="image-card-top">
+                          <div className="image-card-copy">
+                            <strong>{image.name}</strong>
+                            <span>
+                              {image.width} × {image.height} ·{' '}
+                              {toDisplayFormat(image.name)}
+                            </span>
+                          </div>
+                          <button
+                            className="remove-button"
+                            type="button"
+                            onClick={(event) => {
+                              event.stopPropagation()
+                              removeImage(image.id)
+                            }}
+                            aria-label={`移除 ${image.name}`}
+                          >
+                            ×
+                          </button>
+                        </div>
+
+                        <div className="image-card-meta">
+                          <span>{formatFileSize(image.sizeBytes)}</span>
+                          <em>{active ? '当前预览' : '点击查看'}</em>
+                        </div>
+                      </div>
+                    )
+                  })}
                 </div>
               )}
-            </div>
+            </section>
+          </aside>
 
-            {previewError ? (
-              <p className="preview-error">预览失败：{previewError}</p>
-            ) : null}
+          <section className="control-column">
+            <section className="panel panel-controls">
+              <div className="panel-heading panel-heading-compact">
+                <div>
+                  <span className="panel-eyebrow">控制栏</span>
+                  <h2>水印参数</h2>
+                </div>
+                <span className="meta-chip">批量同步</span>
+              </div>
+
+              <div className="control-intro">
+                <strong>{hasWatermarkText ? settings.text : '先输入水印文字'}</strong>
+                <p>修改后会立即同步到预览。</p>
+              </div>
+
+              <label className="field field-text">
+                <span>水印文字</span>
+                <input
+                  type="text"
+                  value={settings.text}
+                  maxLength={60}
+                  placeholder="输入水印内容"
+                  onChange={(event) => updateSetting('text', event.target.value)}
+                />
+              </label>
+
+              <div className="auto-density-note">
+                平铺密度会自动适配。
+              </div>
+
+              <div className="field-grid">
+                <label className="field slider-field">
+                  <div className="field-head">
+                    <span>字号</span>
+                    <strong>{settings.fontSize}px</strong>
+                  </div>
+                  <input
+                    type="range"
+                    min="24"
+                    max="180"
+                    step="2"
+                    value={settings.fontSize}
+                    onChange={(event) =>
+                      updateSetting('fontSize', Number(event.target.value))
+                    }
+                  />
+                </label>
+
+                <label className="field slider-field">
+                  <div className="field-head">
+                    <span>透明度</span>
+                    <strong>{Math.round(settings.opacity * 100)}%</strong>
+                  </div>
+                  <input
+                    type="range"
+                    min="0.1"
+                    max="1"
+                    step="0.05"
+                    value={settings.opacity}
+                    onChange={(event) =>
+                      updateSetting('opacity', Number(event.target.value))
+                    }
+                  />
+                </label>
+              </div>
+
+              <div className="field-grid">
+                <label className="field slider-field">
+                  <div className="field-head">
+                    <span>旋转角度</span>
+                    <strong>{settings.rotation}°</strong>
+                  </div>
+                  <input
+                    type="range"
+                    min="-90"
+                    max="90"
+                    step="1"
+                    value={settings.rotation}
+                    onChange={(event) =>
+                      updateSetting('rotation', Number(event.target.value))
+                    }
+                  />
+                </label>
+
+                <div className="field field-readonly">
+                  <span>平铺密度</span>
+                  <strong>自动适配</strong>
+                  <p>根据画布尺寸自动计算间距。</p>
+                </div>
+              </div>
+
+              <div className="field-grid">
+                <label className="field color-field">
+                  <span>水印颜色</span>
+                  <div className="color-field-row">
+                    <input
+                      className="color-input"
+                      type="color"
+                      value={settings.color}
+                      onChange={(event) => updateSetting('color', event.target.value)}
+                    />
+                    <strong>{settings.color.toUpperCase()}</strong>
+                  </div>
+                </label>
+
+                <div className="field field-readonly">
+                  <span>当前文件</span>
+                  <strong>{currentImage ? currentImage.name : '尚未选中'}</strong>
+                  <p>{currentImage ? toDisplayFormat(currentImage.name) : '从左侧选择一张图片'}</p>
+                </div>
+              </div>
+            </section>
+          </section>
+
+          <section className="preview-column">
+            <section className="panel preview-panel">
+              <div className="panel-heading panel-heading-compact">
+                <div>
+                  <span className="panel-eyebrow">主工作区</span>
+                  <h2>预览审阅</h2>
+                </div>
+                <span className="meta-chip">
+                  {currentImage ? '实时更新' : '等待素材'}
+                </span>
+              </div>
+
+              <div className="preview-hero">
+                <div className="preview-copy">
+                  <span className="panel-label">当前文件</span>
+                  <strong>
+                    {currentImage ? currentImage.name : '选择一张图片开始预览'}
+                  </strong>
+                  <p>{previewSummary}</p>
+                </div>
+
+                <div className="preview-facts">
+                  <span className="fact-pill">字号 {settings.fontSize}px</span>
+                  <span className="fact-pill">
+                    透明度 {Math.round(settings.opacity * 100)}%
+                  </span>
+                  <span className="fact-pill">旋转 {settings.rotation}°</span>
+                </div>
+              </div>
+
+              <div className="preview-stage">
+                {currentImage ? (
+                  <canvas ref={canvasRef} className="preview-canvas" />
+                ) : (
+                  <div className="preview-placeholder">
+                    <strong>先导入图片，再确认预览</strong>
+                    <span>右侧即最终导出效果</span>
+                  </div>
+                )}
+              </div>
+
+              <div className="preview-footer">
+                {previewError ? (
+                  <p className="preview-error">预览失败：{previewError}</p>
+                ) : null}
+              </div>
+            </section>
+
+            <section className="export-dock">
+              <section className="panel panel-export">
+                <div className="panel-heading panel-heading-compact">
+                  <div>
+                    <span className="panel-eyebrow">导出</span>
+                    <h2>批量输出</h2>
+                  </div>
+                  <span className="meta-chip">{exportPhaseLabel}</span>
+                </div>
+
+                <div className="export-grid">
+                  <div className="output-box">
+                    <span className="panel-label">输出位置</span>
+                    <strong>{outputStatusTitle}</strong>
+                    <p>{outputStatusDetail}</p>
+                    {IS_TAURI ? (
+                      <button
+                        className="ghost-button output-button"
+                        type="button"
+                        onClick={() => void handlePickOutputDir()}
+                        disabled={exportState.status === 'running'}
+                      >
+                        选择输出文件夹
+                      </button>
+                    ) : null}
+                  </div>
+
+                  <div className="export-action-card">
+                    <div className="export-action-copy">
+                      <span className="panel-label">执行导出</span>
+                      <strong>{exportActionTitle}</strong>
+                      <p>{exportActionDetail}</p>
+                    </div>
+
+                    <button
+                      className="primary-button export-button"
+                      type="button"
+                      onClick={() => void handleExport()}
+                      disabled={exportState.status === 'running' || !exportReady}
+                    >
+                      {exportButtonLabel}
+                    </button>
+                  </div>
+
+                  <div className="export-summary-card">
+                    <div className="summary-row">
+                      <span>成功</span>
+                      <strong>{successCount}</strong>
+                    </div>
+                    <div className="summary-row">
+                      <span>失败</span>
+                      <strong>{failureCount}</strong>
+                    </div>
+                    <div className="summary-row">
+                      <span>就绪状态</span>
+                      <strong>{exportReady ? '可导出' : '未就绪'}</strong>
+                    </div>
+                  </div>
+                </div>
+              </section>
+
+              <section className="panel export-results-panel">
+                <div className="panel-heading panel-heading-compact">
+                  <div>
+                    <span className="panel-eyebrow">结果</span>
+                    <h2>导出记录</h2>
+                  </div>
+                  <span className="meta-chip">{exportState.results.length}</span>
+                </div>
+
+                {exportState.results.length === 0 ? (
+                  <div className="empty-state">
+                    <p>结果会显示在这里。</p>
+                    <span>失败不会阻断后续处理</span>
+                  </div>
+                ) : (
+                  <div className="result-list">
+                    {exportState.results.map((result) => (
+                      <div
+                        key={`${result.imageName}-${result.detail}`}
+                        className={`result-row result-${result.status}`}
+                      >
+                        <div className="result-copy">
+                          <strong>{result.imageName}</strong>
+                          <span>{result.detail}</span>
+                        </div>
+                        <em>{result.status === 'success' ? '成功' : '失败'}</em>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </section>
+            </section>
           </section>
         </section>
       </main>

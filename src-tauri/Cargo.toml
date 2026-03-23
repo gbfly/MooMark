@@ -1,6 +1,6 @@
 [package]
 name = "watermarker"
-version = "0.1.0"
+version = "0.1.1"
 description = "A Windows desktop image watermarking app built with Tauri"
 authors = ["liuhch"]
 license = "UNLICENSED"

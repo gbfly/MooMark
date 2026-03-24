@@ -1,63 +1,50 @@
 <svg width="1024" height="1024" viewBox="0 0 1024 1024" fill="none" xmlns="http://www.w3.org/2000/svg">
   <defs>
-    <linearGradient id="tileGradient" x1="230" y1="170" x2="836" y2="860" gradientUnits="userSpaceOnUse">
-      <stop offset="0" stop-color="#13D5D1"/>
-      <stop offset="0.34" stop-color="#159FD8"/>
-      <stop offset="0.72" stop-color="#1D57D2"/>
-      <stop offset="1" stop-color="#2439B7"/>
+    <linearGradient id="baseGradient" x1="188" y1="152" x2="848" y2="900" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#153149"/>
+      <stop offset="0.52" stop-color="#1A4567"/>
+      <stop offset="1" stop-color="#2A73A8"/>
     </linearGradient>
-    <radialGradient id="glossGradient" cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" gradientTransform="translate(742 244) rotate(130) scale(468 390)">
-      <stop offset="0" stop-color="#FFFFFF" stop-opacity="0.42"/>
-      <stop offset="0.48" stop-color="#FFFFFF" stop-opacity="0.12"/>
-      <stop offset="1" stop-color="#FFFFFF" stop-opacity="0"/>
-    </radialGradient>
-    <radialGradient id="depthGradient" cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" gradientTransform="translate(282 790) rotate(-33) scale(432 372)">
-      <stop offset="0" stop-color="#0A717E" stop-opacity="0.30"/>
-      <stop offset="1" stop-color="#0A717E" stop-opacity="0"/>
-    </radialGradient>
-    <linearGradient id="badgeGradient" x1="548" y1="472" x2="736" y2="678" gradientUnits="userSpaceOnUse">
-      <stop offset="0" stop-color="#1CC8D2"/>
-      <stop offset="0.55" stop-color="#167ED5"/>
-      <stop offset="1" stop-color="#2046BC"/>
+    <linearGradient id="veilGradient" x1="312" y1="150" x2="770" y2="774" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#F2F8FF" stop-opacity="0.48"/>
+      <stop offset="0.52" stop-color="#D2E8FA" stop-opacity="0.24"/>
+      <stop offset="1" stop-color="#BDD7EE" stop-opacity="0.10"/>
     </linearGradient>
-    <filter id="cardShadow" x="82" y="88" width="860" height="860" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB">
-      <feOffset dy="20"/>
+    <radialGradient id="ambientGlow" cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" gradientTransform="translate(312 236) rotate(38) scale(516 360)">
+      <stop offset="0" stop-color="#A7C8E5" stop-opacity="0.22"/>
+      <stop offset="1" stop-color="#9CC3E4" stop-opacity="0"/>
+    </radialGradient>
+    <filter id="tileShadow" x="90" y="96" width="844" height="844" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB">
+      <feOffset dy="18"/>
       <feGaussianBlur stdDeviation="18"/>
-      <feColorMatrix type="matrix" values="0 0 0 0 0.0392157 0 0 0 0 0.247059 0 0 0 0 0.403922 0 0 0 0.28 0"/>
-      <feBlend in2="SourceGraphic" result="shape"/>
-    </filter>
-    <filter id="symbolShadow" x="300" y="214" width="450" height="500" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB">
-      <feOffset dy="8"/>
-      <feGaussianBlur stdDeviation="8"/>
-      <feColorMatrix type="matrix" values="0 0 0 0 0.0235294 0 0 0 0 0.215686 0 0 0 0 0.368627 0 0 0 0.20 0"/>
-      <feBlend in2="SourceGraphic" result="shape"/>
-    </filter>
-    <filter id="badgeShadow" x="492" y="404" width="314" height="314" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB">
-      <feOffset dy="8"/>
-      <feGaussianBlur stdDeviation="8"/>
-      <feColorMatrix type="matrix" values="0 0 0 0 0.0156863 0 0 0 0 0.2 0 0 0 0 0.388235 0 0 0 0.24 0"/>
+      <feColorMatrix type="matrix" values="0 0 0 0 0.027451 0 0 0 0 0.0784314 0 0 0 0 0.133333 0 0 0 0.28 0"/>
       <feBlend in2="SourceGraphic" result="shape"/>
     </filter>
   </defs>
 
-  <g filter="url(#cardShadow)">
-    <rect x="112" y="112" width="800" height="800" rx="168" fill="url(#tileGradient)"/>
-    <rect x="112" y="112" width="800" height="800" rx="168" fill="url(#glossGradient)"/>
-    <rect x="112" y="112" width="800" height="800" rx="168" fill="url(#depthGradient)"/>
-    <rect x="120" y="120" width="784" height="784" rx="160" stroke="#FFFFFF" stroke-opacity="0.16" stroke-width="10"/>
-    <path d="M196 298C196 222.889 256.889 162 332 162H702C777.111 162 838 222.889 838 298V300C838 313.255 827.255 324 814 324H220C206.745 324 196 313.255 196 300V298Z" fill="#FFFFFF" fill-opacity="0.06"/>
+  <g filter="url(#tileShadow)">
+    <rect x="112" y="112" width="800" height="800" rx="158" fill="url(#baseGradient)"/>
+    <rect x="112" y="112" width="800" height="800" rx="158" fill="url(#ambientGlow)"/>
+    <rect x="127" y="127" width="770" height="770" rx="143" stroke="#D9ECFF" stroke-opacity="0.10" stroke-width="8"/>
   </g>
 
-  <g filter="url(#symbolShadow)">
-    <path fill-rule="evenodd" clip-rule="evenodd" d="M344 320C344 286.863 370.863 260 404 260H626C659.137 260 686 286.863 686 320V512C686 545.137 659.137 572 626 572H564V620C564 653.137 537.137 680 504 680H404C370.863 680 344 653.137 344 620V320ZM420 338V494H610V338H420Z" fill="#F8FDFF"/>
-    <path d="M470 494L536.998 394.104C540.479 388.913 548.1 388.841 551.678 393.965L591.517 451.006C594.976 455.961 602.319 456.079 605.934 451.238L628.379 421.183C631.887 416.485 638.961 416.485 642.469 421.183L688 482.163V494H470Z" fill="#F8FDFF"/>
-    <circle cx="614" cy="402" r="20" fill="#F8FDFF"/>
+  <mask id="veilMask" maskUnits="userSpaceOnUse" x="232" y="168" width="560" height="616">
+    <path d="M664 168H792L488 784H232L664 168Z" fill="white"/>
+  </mask>
+
+  <g mask="url(#veilMask)">
+    <path d="M664 168H792L488 784H232L664 168Z" fill="url(#veilGradient)"/>
+    <path d="M642 216H728L466 736H380L642 216Z" fill="#F7FBFF" fill-opacity="0.13"/>
+
+    <path
+      fill-rule="evenodd"
+      clip-rule="evenodd"
+      d="M512.186 318C532.769 318 551.158 331.026 558.051 350.421L595.52 455.851L627.678 366.045C634.213 347.788 651.513 335.533 670.904 335.533H686.74C707.984 335.533 723.185 356.064 716.508 376.231L630.378 636.322C623.737 656.37 604.992 669.909 583.872 669.909C563.144 669.909 544.678 656.884 537.705 637.462L500.212 533.003L462.108 637.749C455.065 657.113 436.648 670 416.018 670C394.767 670 375.566 656.475 369.012 636.259L307.482 446.526C300.953 426.389 315.978 406 337.147 406H352.831C372.171 406 389.428 418.191 396.005 436.376L428.69 526.748L469.915 350.565C474.476 331.085 491.845 318 512.186 318ZM512.233 431.788L474.157 594.53C470.929 608.336 458.682 618 444.504 618C430.342 618 418.106 608.358 414.86 594.576L362.578 435.533H369.995L422.314 580.928C424.843 587.955 431.504 592.667 438.971 592.667C446.454 592.667 453.126 587.935 455.639 580.885L504.43 444.016C505.512 440.98 508.39 438.953 511.613 438.953C514.838 438.953 517.718 440.984 518.797 444.023L567.13 580.857C569.622 587.914 576.293 592.667 583.786 592.667C591.26 592.667 597.921 587.938 600.438 580.891L653.105 433.196H660.503L608.469 594.516C605.225 608.33 592.98 618 578.8 618C564.62 618 552.374 608.329 549.13 594.514L512.233 431.788Z"
+      fill="#07111C"
+      fill-opacity="0.95"
+    />
   </g>
 
-  <g filter="url(#badgeShadow)">
-    <circle cx="636" cy="570" r="118" fill="url(#badgeGradient)"/>
-    <circle cx="636" cy="570" r="109" stroke="#FFFFFF" stroke-width="14"/>
-    <path d="M575 510L599 624L636 551L674 624L698 510" stroke="#FFFFFF" stroke-width="24" stroke-linecap="round" stroke-linejoin="round"/>
-    <path d="M567 490C584 474 607 464 632 464C678 464 718 497 730 541" stroke="#FFFFFF" stroke-opacity="0.24" stroke-width="10" stroke-linecap="round"/>
-  </g>
+  <path d="M648 185H782L777 198H643L648 185Z" fill="#F7FBFF" fill-opacity="0.22"/>
+  <path d="M245 769H490L481 784H236L245 769Z" fill="#ABCBE5" fill-opacity="0.18"/>
 </svg>

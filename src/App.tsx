@@ -586,7 +586,6 @@ function App() {
       <main className="workspace-shell">
         <WorkspaceHeader
           imagesCount={images.length}
-          currentImageName={currentImage?.name ?? null}
           notice={notice}
           isImporting={isImporting}
           exportRunning={exportState.status === 'running'}

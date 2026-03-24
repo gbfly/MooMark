@@ -44,7 +44,6 @@ export function InspectorPanel({
       <div className="inspector-scroll">
         <section className="inspector-group">
           <div className="inspector-group-header">
-            <span className="section-label">Text</span>
             <h2>水印文字</h2>
           </div>
 
@@ -63,15 +62,11 @@ export function InspectorPanel({
 
         <section className="inspector-group">
           <div className="inspector-group-header">
-            <span className="section-label">Controls</span>
             <h2>核心参数</h2>
           </div>
 
-          <label className="inspector-field">
-            <div className="field-row">
-              <span className="field-label">字号</span>
-              <strong>{settings.fontSize}px</strong>
-            </div>
+          <label className="inspector-field inspector-field-inline">
+            <span className="field-label">字号</span>
             <input
               className="range-input"
               type="range"
@@ -83,13 +78,11 @@ export function InspectorPanel({
                 updateSetting('fontSize', Number(event.target.value))
               }
             />
+            <strong>{settings.fontSize}px</strong>
           </label>
 
-          <label className="inspector-field">
-            <div className="field-row">
-              <span className="field-label">透明度</span>
-              <strong>{Math.round(settings.opacity * 100)}%</strong>
-            </div>
+          <label className="inspector-field inspector-field-inline">
+            <span className="field-label">透明度</span>
             <input
               className="range-input"
               type="range"
@@ -101,13 +94,11 @@ export function InspectorPanel({
                 updateSetting('opacity', Number(event.target.value))
               }
             />
+            <strong>{Math.round(settings.opacity * 100)}%</strong>
           </label>
 
-          <label className="inspector-field">
-            <div className="field-row">
-              <span className="field-label">旋转</span>
-              <strong>{settings.rotation}°</strong>
-            </div>
+          <label className="inspector-field inspector-field-inline">
+            <span className="field-label">旋转</span>
             <input
               className="range-input"
               type="range"
@@ -119,12 +110,12 @@ export function InspectorPanel({
                 updateSetting('rotation', Number(event.target.value))
               }
             />
+            <strong>{settings.rotation}°</strong>
           </label>
 
           <label className="inspector-field">
-            <div className="field-row">
+            <div className="field-row color-row-head">
               <span className="field-label">颜色</span>
-              <strong>{settings.color.toUpperCase()}</strong>
             </div>
             <div className="color-input-row">
               <input
@@ -142,7 +133,6 @@ export function InspectorPanel({
 
         <section className="inspector-group">
           <div className="inspector-group-header">
-            <span className="section-label">Output</span>
             <h2>输出位置</h2>
           </div>
 

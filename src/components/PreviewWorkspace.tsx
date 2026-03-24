@@ -150,10 +150,9 @@ export function PreviewWorkspace({
     <section className="preview-workspace">
       <section className="preview-surface">
         <div className="preview-header">
-          <div className="preview-heading">
-            <span className="section-label">Preview</span>
-            <h2>{currentImage ? currentImage.name : '实时预览'}</h2>
-          </div>
+          <h2 className="preview-title">
+            {currentImage ? currentImage.name : '实时预览'}
+          </h2>
           <p className="preview-meta">{previewMeta}</p>
         </div>
 
@@ -162,9 +161,8 @@ export function PreviewWorkspace({
             <canvas ref={canvasRef} className="preview-canvas" />
           ) : (
             <div className="preview-empty">
-              <span className="section-label">Start</span>
-              <strong>导入图片，先看效果再决定怎么导出。</strong>
-              <p>这里会显示最终水印结果，而不是抽象的参数状态。</p>
+              <strong>导入图片开始预览</strong>
+              <p>支持 PNG、JPG、JPEG</p>
               <button className="toolbar-button" type="button" onClick={onImport}>
                 导入图片
               </button>
@@ -173,26 +171,23 @@ export function PreviewWorkspace({
         </div>
 
         <div className="preview-footnote">
-          <p className={previewError ? 'preview-message preview-message-error' : 'preview-message'}>
+          <p
+            className={
+              previewError
+                ? 'preview-message preview-message-error'
+                : 'preview-message'
+            }
+          >
             {previewStatus}
           </p>
           <p className="preview-watermark-summary">{watermarkSummary}</p>
         </div>
-      </section>
 
-      <section className="filmstrip-surface">
-        <div className="filmstrip-header">
-          <div>
-            <span className="section-label">Library</span>
-            <h3>素材胶片带</h3>
-          </div>
-          <p>{images.length === 0 ? '还没有图片' : `${images.length} 张已载入`}</p>
-        </div>
+        <div className="filmstrip-divider" />
 
         {images.length === 0 ? (
           <div className="filmstrip-empty">
-            <strong>导入后会在这里显示缩略图。</strong>
-            <p>切换预览不再依赖阅读文件名。</p>
+            <strong>缩略图会显示在这里</strong>
           </div>
         ) : (
           <div className="filmstrip-list" role="list" aria-label="已导入图片">

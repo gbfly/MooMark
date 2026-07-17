@@ -1,15 +1,25 @@
 import type { SupportedMimeType } from './lib/watermark'
 
+export type ImageSource =
+  | {
+      kind: 'path'
+      path: string
+    }
+  | {
+      kind: 'file'
+      file: File
+    }
+
 export interface SelectedImage {
   id: string
   sourceKey: string
   name: string
-  bytes: Uint8Array
   mimeType: SupportedMimeType
   width: number
   height: number
   sizeBytes: number
-  path?: string
+  source: ImageSource
+  thumbnailUrl: string
 }
 
 export interface ExportResult {

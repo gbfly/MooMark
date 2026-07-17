@@ -17,15 +17,18 @@ import { WorkspaceHeader } from './components/WorkspaceHeader'
 import {
   DEFAULT_WATERMARK_SETTINGS,
   IMAGE_FILTERS,
+  MAX_BATCH_IMAGES,
+  MAX_IMAGE_BYTES,
   buildExportFileName,
+  createThumbnailUrl,
   drawWatermarkedFrame,
   fitImageIntoBox,
   getErrorMessage,
   getFileName,
-  getImageDimensions,
   inferMimeType,
   isSupportedImage,
   loadImage,
+  loadImageFromBytes,
   renderWatermarkedBlob,
 } from './lib/watermark'
 import type { WatermarkSettings } from './lib/watermark'
@@ -56,6 +59,10 @@ function downloadBlob(blob: Blob, fileName: string) {
   setTimeout(() => URL.revokeObjectURL(objectUrl), 0)
 }
 
+function revokeThumbnail(image: SelectedImage) {
+  URL.revokeObjectURL(image.thumbnailUrl)
+}
+
 async function saveExportedImage(
   outputDir: string,
   imageName: string,
@@ -64,50 +71,94 @@ async function saveExportedImage(
   return invoke<SavedExportResult>('save_exported_image', {
     outputDir,
     imageName,
-    bytes: Array.from(bytes),
+    bytes,
   })
+}
+
+async function loadSelectedImage(image: SelectedImage) {
+  if (image.source.kind === 'file') {
+    const objectUrl = URL.createObjectURL(image.source.file)
+
+    try {
+      return await loadImage(objectUrl)
+    } finally {
+      URL.revokeObjectURL(objectUrl)
+    }
+  }
+
+  const bytes = await readFile(image.source.path)
+  return loadImageFromBytes(bytes, image.mimeType)
 }
 
 async function createImageFromPath(path: string): Promise<SelectedImage> {
   if (!isSupportedImage(path)) {
-    throw new Error(`Unsupported image format: ${getFileName(path)}`)
+    throw new Error(`不支持的图片格式：${getFileName(path)}`)
   }
 
   const bytes = await readFile(path)
+
+  if (bytes.byteLength > MAX_IMAGE_BYTES) {
+    throw new Error(
+      `图片过大：${getFileName(path)}（上限 ${Math.round(MAX_IMAGE_BYTES / (1024 * 1024))}MB）`,
+    )
+  }
+
   const mimeType = inferMimeType(path)
-  const dimensions = await getImageDimensions(bytes, mimeType)
+  const decoded = await loadImageFromBytes(bytes, mimeType)
+  const thumbnailUrl = await createThumbnailUrl(
+    decoded,
+    decoded.naturalWidth,
+    decoded.naturalHeight,
+  )
 
   return {
     id: createId(),
     sourceKey: path,
     name: getFileName(path),
-    bytes,
     mimeType,
-    width: dimensions.width,
-    height: dimensions.height,
+    width: decoded.naturalWidth,
+    height: decoded.naturalHeight,
     sizeBytes: bytes.byteLength,
-    path,
+    source: { kind: 'path', path },
+    thumbnailUrl,
   }
 }
 
 async function createImageFromFile(file: File): Promise<SelectedImage> {
   if (!isSupportedImage(file.name)) {
-    throw new Error(`Unsupported image format: ${file.name}`)
+    throw new Error(`不支持的图片格式：${file.name}`)
   }
 
-  const bytes = new Uint8Array(await file.arrayBuffer())
-  const mimeType = inferMimeType(file.name)
-  const dimensions = await getImageDimensions(bytes, mimeType)
+  if (file.size > MAX_IMAGE_BYTES) {
+    throw new Error(
+      `图片过大：${file.name}（上限 ${Math.round(MAX_IMAGE_BYTES / (1024 * 1024))}MB）`,
+    )
+  }
 
-  return {
-    id: createId(),
-    sourceKey: `${file.name}:${file.size}:${file.lastModified}`,
-    name: file.name,
-    bytes,
-    mimeType,
-    width: dimensions.width,
-    height: dimensions.height,
-    sizeBytes: file.size,
+  const mimeType = inferMimeType(file.name)
+  const objectUrl = URL.createObjectURL(file)
+
+  try {
+    const decoded = await loadImage(objectUrl)
+    const thumbnailUrl = await createThumbnailUrl(
+      decoded,
+      decoded.naturalWidth,
+      decoded.naturalHeight,
+    )
+
+    return {
+      id: createId(),
+      sourceKey: `${file.name}:${file.size}:${file.lastModified}`,
+      name: file.name,
+      mimeType,
+      width: decoded.naturalWidth,
+      height: decoded.naturalHeight,
+      sizeBytes: file.size,
+      source: { kind: 'file', file },
+      thumbnailUrl,
+    }
+  } finally {
+    URL.revokeObjectURL(objectUrl)
   }
 }
 
@@ -143,18 +194,6 @@ async function pickOutputDirectory() {
   return selection
 }
 
-async function makePreviewImage(image: SelectedImage) {
-  const objectUrl = URL.createObjectURL(
-    new Blob([new Uint8Array(image.bytes)], { type: image.mimeType }),
-  )
-
-  try {
-    return await loadImage(objectUrl)
-  } finally {
-    URL.revokeObjectURL(objectUrl)
-  }
-}
-
 function App() {
   const [images, setImages] = useState<SelectedImage[]>([])
   const [currentImageId, setCurrentImageId] = useState<string | null>(null)
@@ -179,6 +218,8 @@ function App() {
   const [showExportResults, setShowExportResults] = useState(false)
   const canvasRef = useRef<HTMLCanvasElement | null>(null)
   const fileInputRef = useRef<HTMLInputElement | null>(null)
+  const decodedImageCacheRef = useRef(new Map<string, HTMLImageElement>())
+  const activeThumbnailUrlsRef = useRef(new Set<string>())
   const previewSettings = useDeferredValue(settings)
   const currentImage = images.find((item) => item.id === currentImageId) ?? null
   const currentImageIndex = currentImage
@@ -188,6 +229,19 @@ function App() {
     (result) => result.status === 'success',
   ).length
   const failureCount = exportState.results.length - successCount
+
+  useEffect(() => {
+    const decodedImageCache = decodedImageCacheRef.current
+    const activeThumbnailUrls = activeThumbnailUrlsRef.current
+
+    return () => {
+      for (const url of activeThumbnailUrls) {
+        URL.revokeObjectURL(url)
+      }
+      activeThumbnailUrls.clear()
+      decodedImageCache.clear()
+    }
+  }, [])
 
   useEffect(() => {
     const canvasNode = canvasRef.current
@@ -216,7 +270,17 @@ function App() {
       }
 
       try {
-        const image = await makePreviewImage(currentImage)
+        let image = decodedImageCacheRef.current.get(currentImage.id)
+
+        if (!image) {
+          image = await loadSelectedImage(currentImage)
+
+          if (cancelled) {
+            return
+          }
+
+          decodedImageCacheRef.current.set(currentImage.id, image)
+        }
 
         if (cancelled) {
           return
@@ -266,18 +330,40 @@ function App() {
     setNotice(null)
 
     try {
+      const remainingSlots = MAX_BATCH_IMAGES - images.length
+
+      if (remainingSlots <= 0) {
+        setNotice({
+          kind: 'error',
+          text: `一次最多导入 ${MAX_BATCH_IMAGES} 张图片。`,
+        })
+        return
+      }
+
       const loadedImages = await nextImages
       const rejectedMessages: string[] = []
       const knownKeys = new Set(images.map((image) => image.sourceKey))
-      const uniqueImages = loadedImages.filter((image) => {
+      const uniqueImages: SelectedImage[] = []
+      for (const image of loadedImages) {
+        if (uniqueImages.length >= remainingSlots) {
+          rejectedMessages.push(`已达到 ${MAX_BATCH_IMAGES} 张上限，其余图片已跳过。`)
+          revokeThumbnail(image)
+          continue
+        }
+
         if (knownKeys.has(image.sourceKey)) {
           rejectedMessages.push(`已跳过重复图片：${image.name}`)
-          return false
+          revokeThumbnail(image)
+          continue
         }
 
         knownKeys.add(image.sourceKey)
-        return true
-      })
+        uniqueImages.push(image)
+      }
+
+      for (const image of uniqueImages) {
+        activeThumbnailUrlsRef.current.add(image.thumbnailUrl)
+      }
 
       startTransition(() => {
         if (uniqueImages.length > 0 && !currentImageId) {
@@ -297,7 +383,7 @@ function App() {
       if (rejectedMessages.length > 0) {
         setNotice({
           kind: 'info',
-          text: rejectedMessages.join(' '),
+          text: `已载入 ${uniqueImages.length} 张。${rejectedMessages[0]}`,
         })
       } else {
         setNotice({
@@ -323,7 +409,34 @@ function App() {
         return
       }
 
-      await handleImageSelection(Promise.all(paths.map(createImageFromPath)))
+      const settled = await Promise.allSettled(paths.map(createImageFromPath))
+      const loaded: SelectedImage[] = []
+      const errors: string[] = []
+
+      for (const result of settled) {
+        if (result.status === 'fulfilled') {
+          loaded.push(result.value)
+        } else {
+          errors.push(getErrorMessage(result.reason))
+        }
+      }
+
+      if (errors.length > 0 && loaded.length === 0) {
+        setNotice({
+          kind: 'error',
+          text: errors[0],
+        })
+        return
+      }
+
+      await handleImageSelection(Promise.resolve(loaded))
+
+      if (errors.length > 0) {
+        setNotice({
+          kind: 'info',
+          text: `部分图片导入失败：${errors[0]}`,
+        })
+      }
       return
     }
 
@@ -338,7 +451,34 @@ function App() {
       return
     }
 
-    await handleImageSelection(Promise.all(files.map(createImageFromFile)))
+    const settled = await Promise.allSettled(files.map(createImageFromFile))
+    const loaded: SelectedImage[] = []
+    const errors: string[] = []
+
+    for (const result of settled) {
+      if (result.status === 'fulfilled') {
+        loaded.push(result.value)
+      } else {
+        errors.push(getErrorMessage(result.reason))
+      }
+    }
+
+    if (errors.length > 0 && loaded.length === 0) {
+      setNotice({
+        kind: 'error',
+        text: errors[0],
+      })
+      return
+    }
+
+    await handleImageSelection(Promise.resolve(loaded))
+
+    if (errors.length > 0) {
+      setNotice({
+        kind: 'info',
+        text: `部分图片导入失败：${errors[0]}`,
+      })
+    }
   }
 
   async function handlePickOutputDir() {
@@ -356,6 +496,13 @@ function App() {
   }
 
   function removeImage(imageId: string) {
+    decodedImageCacheRef.current.delete(imageId)
+    const target = images.find((image) => image.id === imageId)
+    if (target) {
+      activeThumbnailUrlsRef.current.delete(target.thumbnailUrl)
+      revokeThumbnail(target)
+    }
+
     const nextImages = images.filter((image) => image.id !== imageId)
     setImages(nextImages)
 
@@ -384,6 +531,12 @@ function App() {
     if (!confirmed) {
       return
     }
+
+    for (const image of images) {
+      activeThumbnailUrlsRef.current.delete(image.thumbnailUrl)
+      revokeThumbnail(image)
+    }
+    decodedImageCacheRef.current.clear()
 
     startTransition(() => {
       setImages([])
@@ -451,7 +604,13 @@ function App() {
       }))
 
       try {
-        const previewImage = await makePreviewImage(image)
+        let previewImage = decodedImageCacheRef.current.get(image.id)
+
+        if (!previewImage) {
+          previewImage = await loadSelectedImage(image)
+          decodedImageCacheRef.current.set(image.id, previewImage)
+        }
+
         const blob = await renderWatermarkedBlob(
           previewImage,
           image.mimeType,
@@ -580,7 +739,7 @@ function App() {
         type="file"
         accept=".png,.jpg,.jpeg"
         multiple
-        onChange={handleBrowserFileChange}
+        onChange={(event) => void handleBrowserFileChange(event)}
       />
 
       <main className="workspace-shell">

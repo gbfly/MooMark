@@ -1,4 +1,5 @@
 import type { WatermarkSettings } from '../lib/watermark'
+import { WATERMARK_COLOR_PRESETS } from '../lib/watermark'
 import type { ExportState } from '../workspace-types'
 
 interface InspectorPanelProps {
@@ -39,31 +40,32 @@ export function InspectorPanel({
   onToggleExportResults,
   updateSetting,
 }: InspectorPanelProps) {
+  const exportProgress =
+    exportState.status === 'running' && exportState.total > 0
+      ? Math.round((exportState.current / exportState.total) * 100)
+      : exportState.status === 'done'
+        ? 100
+        : 0
+
   return (
     <aside className="inspector-shell">
       <div className="inspector-scroll">
         <section className="inspector-group">
           <div className="inspector-group-header">
-            <h2>水印文字</h2>
+            <h2>水印</h2>
           </div>
 
           <label className="inspector-field">
-            <span className="field-label">内容</span>
+            <span className="field-label">文字</span>
             <input
               className="text-input"
               type="text"
               value={settings.text}
               maxLength={60}
-              placeholder="输入水印内容"
+              placeholder="例如：内部资料"
               onChange={(event) => updateSetting('text', event.target.value)}
             />
           </label>
-        </section>
-
-        <section className="inspector-group">
-          <div className="inspector-group-header">
-            <h2>核心参数</h2>
-          </div>
 
           <label className="inspector-field inspector-field-inline">
             <span className="field-label">字号</span>
@@ -78,11 +80,11 @@ export function InspectorPanel({
                 updateSetting('fontSize', Number(event.target.value))
               }
             />
-            <strong>{settings.fontSize}px</strong>
+            <strong>{settings.fontSize}</strong>
           </label>
 
           <label className="inspector-field inspector-field-inline">
-            <span className="field-label">透明度</span>
+            <span className="field-label">透明</span>
             <input
               className="range-input"
               type="range"
@@ -113,9 +115,27 @@ export function InspectorPanel({
             <strong>{settings.rotation}°</strong>
           </label>
 
-          <label className="inspector-field">
+          <div className="inspector-field">
             <div className="field-row color-row-head">
               <span className="field-label">颜色</span>
+            </div>
+            <div className="color-presets" role="list" aria-label="常用颜色">
+              {WATERMARK_COLOR_PRESETS.map((color) => {
+                const active =
+                  settings.color.toLowerCase() === color.toLowerCase()
+
+                return (
+                  <button
+                    key={color}
+                    type="button"
+                    className={`color-chip ${active ? 'color-chip-active' : ''}`}
+                    style={{ backgroundColor: color }}
+                    aria-label={`选择颜色 ${color}`}
+                    aria-pressed={active}
+                    onClick={() => updateSetting('color', color)}
+                  />
+                )
+              })}
             </div>
             <div className="color-input-row">
               <input
@@ -123,22 +143,27 @@ export function InspectorPanel({
                 type="color"
                 value={settings.color}
                 onChange={(event) => updateSetting('color', event.target.value)}
+                aria-label="自定义颜色"
               />
-              <div className="color-swatch-value">{settings.color.toUpperCase()}</div>
+              <div className="color-swatch-value">
+                {settings.color.toUpperCase()}
+              </div>
             </div>
-          </label>
+          </div>
 
           <p className="inspector-note">平铺密度会根据画布尺寸自动适配。</p>
         </section>
 
         <section className="inspector-group">
           <div className="inspector-group-header">
-            <h2>输出位置</h2>
+            <h2>导出</h2>
           </div>
 
           <div className="output-block">
             <strong>{outputStatusTitle}</strong>
-            <p>{outputStatusDetail}</p>
+            <p className={outputDir ? 'output-path' : undefined} title={outputDir ?? undefined}>
+              {outputStatusDetail}
+            </p>
             {isTauri ? (
               <button
                 className="toolbar-button toolbar-button-subtle"
@@ -146,7 +171,7 @@ export function InspectorPanel({
                 onClick={() => void onPickOutputDir()}
                 disabled={exportRunning}
               >
-                {outputDir ? '更换输出文件夹' : '选择输出文件夹'}
+                {outputDir ? '更换文件夹' : '选择输出文件夹'}
               </button>
             ) : null}
           </div>
@@ -188,9 +213,20 @@ export function InspectorPanel({
 
       <div className="inspector-footer">
         <div className="export-status-line">
-          <span>批次状态</span>
+          <span>状态</span>
           <strong>{batchStatusText}</strong>
         </div>
+        {exportState.status === 'running' || exportState.status === 'done' ? (
+          <div
+            className="export-progress"
+            role="progressbar"
+            aria-valuemin={0}
+            aria-valuemax={100}
+            aria-valuenow={exportProgress}
+          >
+            <span style={{ width: `${exportProgress}%` }} />
+          </div>
+        ) : null}
         <button
           className="export-button"
           type="button"

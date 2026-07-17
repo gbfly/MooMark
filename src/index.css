@@ -1,22 +1,31 @@
 :root {
-  --bg: #0b1017;
-  --bg-elevated: #0e1420;
-  --panel-bg: #121a27;
-  --panel-muted: #0f1622;
+  --bg: #0a0f16;
+  --bg-elevated: #0d1420;
+  --panel-bg: #111926;
+  --panel-muted: #0e1622;
   --surface-1: #0f1724;
-  --surface-2: #141f2f;
-  --border-base: #1f2e41;
-  --border-strong: #26364a;
-  --text-main: #e6edf7;
-  --text-dim: #b4c1d4;
-  --text-muted: #8a98ad;
-  --accent: #9fb3cc;
-  --accent-soft: #d7e1ee;
-  --focus-ring: rgba(159, 179, 204, 0.24);
-  --ok: #90d7b2;
-  --error: #f2a6b8;
-  --shadow-sm: 0 3px 10px rgba(0, 0, 0, 0.16);
-  font-family: 'Aptos', 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif;
+  --surface-2: #152033;
+  --border-base: #243246;
+  --border-strong: #334966;
+  --text-main: #eef3fb;
+  --text-dim: #a9b6c9;
+  --text-muted: #7d8ca3;
+  --accent: #3b82f6;
+  --accent-hover: #60a5fa;
+  --accent-pressed: #2563eb;
+  --accent-soft: rgba(59, 130, 246, 0.16);
+  --accent-text: #dbeafe;
+  --focus-ring: rgba(59, 130, 246, 0.28);
+  --ok: #34d399;
+  --error: #f87171;
+  --shadow-sm: 0 4px 14px rgba(0, 0, 0, 0.18);
+  --shadow-md: 0 16px 40px rgba(2, 8, 18, 0.28);
+  --radius-sm: 8px;
+  --radius-md: 12px;
+  --radius-lg: 16px;
+  font-family:
+    'Segoe UI Variable', 'Segoe UI', 'PingFang SC', 'Microsoft YaHei',
+    sans-serif;
   line-height: 1.5;
   font-weight: 400;
   color: var(--text-main);
@@ -40,9 +49,9 @@ body {
   margin: 0;
   overflow-x: hidden;
   background:
-    radial-gradient(circle at 18% 18%, rgba(166, 186, 212, 0.06), transparent 24%),
-    radial-gradient(circle at 84% 8%, rgba(130, 151, 180, 0.05), transparent 20%),
-    linear-gradient(160deg, var(--bg) 0%, var(--bg-elevated) 100%);
+    radial-gradient(circle at 12% 10%, rgba(59, 130, 246, 0.08), transparent 28%),
+    radial-gradient(circle at 88% 0%, rgba(56, 189, 248, 0.05), transparent 22%),
+    linear-gradient(165deg, var(--bg) 0%, var(--bg-elevated) 100%);
   color: var(--text-main);
 }
 
@@ -59,5 +68,5 @@ button {
 
 #root {
   min-height: 100vh;
-  padding: 4px 0;
+  padding: 0;
 }

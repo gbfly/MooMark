@@ -1,15 +1,10 @@
 import {
   type KeyboardEvent,
   type RefObject,
-  useEffect,
-  useMemo,
   useState,
 } from 'react'
 
-import {
-  createObjectUrl,
-  toDisplayFormat,
-} from '../lib/watermark'
+import { toDisplayFormat } from '../lib/watermark'
 import type { WatermarkSettings } from '../lib/watermark'
 import type { SelectedImage } from '../workspace-types'
 
@@ -51,16 +46,6 @@ function FilmstripItem({
   onSelect,
 }: FilmstripItemProps) {
   const [thumbnailError, setThumbnailError] = useState(false)
-  const thumbnailUrl = useMemo(
-    () => createObjectUrl(image.bytes, image.mimeType),
-    [image.bytes, image.mimeType],
-  )
-
-  useEffect(() => {
-    return () => {
-      URL.revokeObjectURL(thumbnailUrl)
-    }
-  }, [thumbnailUrl])
 
   function handleKeyDown(event: KeyboardEvent<HTMLElement>) {
     if (event.key === 'Enter' || event.key === ' ') {
@@ -76,6 +61,8 @@ function FilmstripItem({
       onKeyDown={handleKeyDown}
       role="button"
       tabIndex={0}
+      title={`${image.name} · ${image.width} × ${image.height}`}
+      aria-label={image.name}
     >
       <button
         className="thumbnail-remove"
@@ -90,10 +77,10 @@ function FilmstripItem({
       </button>
 
       <div className="thumbnail-frame">
-        {thumbnailUrl && !thumbnailError ? (
+        {!thumbnailError ? (
           <img
             className="thumbnail-image"
-            src={thumbnailUrl}
+            src={image.thumbnailUrl}
             alt={image.name}
             onError={(event) => {
               setThumbnailError(true)
@@ -105,13 +92,6 @@ function FilmstripItem({
             <span>{toDisplayFormat(image.name)}</span>
           </div>
         )}
-      </div>
-
-      <div className="filmstrip-copy">
-        <strong title={image.name}>{image.name}</strong>
-        <span>
-          {image.width} × {image.height} · {toDisplayFormat(image.name)}
-        </span>
       </div>
     </article>
   )
@@ -132,27 +112,25 @@ export function PreviewWorkspace({
     ? `${currentImageIndex}/${images.length} · ${currentImage.width} × ${currentImage.height} · ${toDisplayFormat(
         currentImage.name,
       )} · ${formatFileSize(currentImage.sizeBytes)}`
-    : '支持 PNG、JPG、JPEG'
+    : 'PNG / JPG / JPEG'
 
   const watermarkSummary = settings.text.trim()
-    ? `水印“${settings.text}” · ${settings.fontSize}px · ${Math.round(
+    ? `${settings.text} · ${settings.fontSize}px · ${Math.round(
         settings.opacity * 100,
-      )}% · ${settings.rotation}° · ${settings.color.toUpperCase()}`
-    : '输入水印文字后会立即同步到预览。'
+      )}% · ${settings.rotation}°`
+    : '等待输入水印文字'
 
   const previewStatus = previewError
     ? `预览失败：${previewError}`
     : currentImage
-      ? '正在显示最终导出效果的实时预览。'
-      : '导入图片后可立即查看最终导出效果。'
+      ? currentImage.name
+      : '拖入或点击导入，预览即导出效果'
 
   return (
     <section className="preview-workspace">
       <section className="preview-surface">
         <div className="preview-header">
-          <h2 className="preview-title">
-            {currentImage ? currentImage.name : '实时预览'}
-          </h2>
+          <h2 className="preview-title">预览</h2>
           <p className="preview-meta">{previewMeta}</p>
         </div>
 
@@ -161,10 +139,13 @@ export function PreviewWorkspace({
             <canvas ref={canvasRef} className="preview-canvas" />
           ) : (
             <div className="preview-empty">
+              <div className="preview-empty-icon" aria-hidden="true">
+                ＋
+              </div>
               <strong>导入图片开始预览</strong>
-              <p>支持 PNG、JPG、JPEG</p>
+              <p>支持 PNG、JPG、JPEG，可一次选择多张批量处理</p>
               <button className="toolbar-button" type="button" onClick={onImport}>
-                导入图片
+                选择图片
               </button>
             </div>
           )}
@@ -177,17 +158,16 @@ export function PreviewWorkspace({
                 ? 'preview-message preview-message-error'
                 : 'preview-message'
             }
+            title={currentImage?.name}
           >
             {previewStatus}
           </p>
           <p className="preview-watermark-summary">{watermarkSummary}</p>
         </div>
 
-        <div className="filmstrip-divider" />
-
         {images.length === 0 ? (
           <div className="filmstrip-empty">
-            <strong>缩略图会显示在这里</strong>
+            <strong>导入后缩略图会显示在这里</strong>
           </div>
         ) : (
           <div className="filmstrip-list" role="list" aria-label="已导入图片">

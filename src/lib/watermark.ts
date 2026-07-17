@@ -32,12 +32,23 @@ export interface PreviewCanvasSize {
 export const SUPPORTED_EXTENSIONS = ['png', 'jpg', 'jpeg'] as const
 
 export const DEFAULT_WATERMARK_SETTINGS: WatermarkSettings = {
-  text: 'CONFIDENTIAL',
+  text: '内部资料',
   fontSize: 64,
   color: '#f8fafc',
   opacity: 0.18,
   rotation: -28,
 }
+
+export const WATERMARK_COLOR_PRESETS = [
+  '#f8fafc',
+  '#ffffff',
+  '#e2e8f0',
+  '#fbbf24',
+  '#f87171',
+  '#34d399',
+  '#38bdf8',
+  '#0f172a',
+] as const
 
 export const IMAGE_FILTERS = [
   {
@@ -45,6 +56,11 @@ export const IMAGE_FILTERS = [
     extensions: [...SUPPORTED_EXTENSIONS],
   },
 ] as const
+
+export const MAX_BATCH_IMAGES = 100
+export const MAX_IMAGE_BYTES = 40 * 1024 * 1024
+export const THUMBNAIL_MAX_EDGE = 160
+
 
 const FONT_STACK =
   '"Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif'
@@ -100,8 +116,13 @@ export function toDisplayFormat(fileName: string) {
   return extension.toUpperCase()
 }
 
-export function createObjectUrl(bytes: Uint8Array, mimeType: SupportedMimeType) {
-  const blob = new Blob([new Uint8Array(bytes)], { type: mimeType })
+export function createObjectUrl(
+  bytes: Uint8Array,
+  mimeType: SupportedMimeType | string,
+) {
+  const copy = new Uint8Array(bytes.byteLength)
+  copy.set(bytes)
+  const blob = new Blob([copy.buffer], { type: mimeType })
   return URL.createObjectURL(blob)
 }
 
@@ -114,22 +135,59 @@ export function loadImage(src: string) {
   })
 }
 
-export async function getImageDimensions(
+export async function loadImageFromBytes(
   bytes: Uint8Array,
-  mimeType: SupportedMimeType,
+  mimeType: SupportedMimeType | string,
 ) {
   const objectUrl = createObjectUrl(bytes, mimeType)
 
   try {
-    const image = await loadImage(objectUrl)
-
-    return {
-      width: image.naturalWidth,
-      height: image.naturalHeight,
-    }
+    return await loadImage(objectUrl)
   } finally {
     URL.revokeObjectURL(objectUrl)
   }
+}
+
+export async function getImageDimensions(
+  bytes: Uint8Array,
+  mimeType: SupportedMimeType,
+) {
+  const image = await loadImageFromBytes(bytes, mimeType)
+
+  return {
+    width: image.naturalWidth,
+    height: image.naturalHeight,
+  }
+}
+
+export async function createThumbnailUrl(
+  image: CanvasImageSource,
+  sourceWidth: number,
+  sourceHeight: number,
+  maxEdge = THUMBNAIL_MAX_EDGE,
+) {
+  const fitted = fitImageIntoBox(sourceWidth, sourceHeight, maxEdge, maxEdge)
+  const canvas = document.createElement('canvas')
+  canvas.width = fitted.width
+  canvas.height = fitted.height
+
+  const context = canvas.getContext('2d')
+
+  if (!context) {
+    throw new Error('Canvas 2D context is unavailable')
+  }
+
+  context.drawImage(image, 0, 0, fitted.width, fitted.height)
+
+  const blob = await new Promise<Blob | null>((resolve) => {
+    canvas.toBlob(resolve, 'image/jpeg', 0.82)
+  })
+
+  if (!blob) {
+    throw new Error('Unable to encode thumbnail')
+  }
+
+  return URL.createObjectURL(blob)
 }
 
 export function fitImageIntoBox(

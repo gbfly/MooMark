@@ -17,9 +17,11 @@ Windows packaging notes:
 
 - Building Windows binaries requires both the Rust toolchain and `Visual Studio C++ Build Tools` with the Desktop C++ workload.
 - If Rust resolves `link.exe` to `C:\Program Files\Git\usr\bin\link.exe`, run builds from a Visual Studio Developer Command Prompt or otherwise force the MSVC linker; the Git `link.exe` will break Tauri/Rust builds.
+- The source artwork for the desktop app icon is `src-tauri/app-icon.svg`; regenerate platform icon assets with `pnpm tauri icon src-tauri/app-icon.svg -o src-tauri/icons` after changing it.
+- Keep `src-tauri/app-icon.svg` and generated files under `src-tauri/icons/` in sync; do not hand-edit the generated PNG, ICO, ICNS, Android, or iOS icon outputs.
 - The main release executable is `src-tauri/target/release/watermarker.exe`.
-- Installer outputs are `src-tauri/target/release/bundle/nsis/Watermarker_0.1.1_x64-setup.exe` and `src-tauri/target/release/bundle/msi/Watermarker_0.1.1_x64_en-US.msi`.
-- The prepared portable package is `portable/Watermarker-0.1.1-portable/`, with a zip at `portable/Watermarker-0.1.1-portable.zip`.
+- Installer outputs are `src-tauri/target/release/bundle/nsis/Watermarker_0.1.3_x64-setup.exe` and `src-tauri/target/release/bundle/msi/Watermarker_0.1.3_x64_en-US.msi`.
+- The prepared portable package is `portable/Watermarker-0.1.3-portable/`, with a zip at `portable/Watermarker-0.1.3-portable.zip`; after a fresh build, update it by copying `src-tauri/target/release/watermarker.exe` into the portable folder and recompressing the zip.
 
 ## Coding Style & Naming Conventions
 TypeScript uses 2-space indentation, ES modules, and React function components. Keep component files in PascalCase (`App.tsx`), hooks and helpers in camelCase, and prefer colocating CSS with the component entry point when the styling is component-specific. Rust code in `src-tauri/src/` should follow `rustfmt` defaults and snake_case naming. Linting is defined in `eslint.config.js`; run `pnpm lint` before opening a PR.

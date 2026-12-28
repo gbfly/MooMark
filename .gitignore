@@ -12,7 +12,20 @@ node_modules
 dist
 dist-ssr
 *.local
+
+# Agent & local instruction files
+AGENTS.md
+agent.md
 CLAUDE.md
+claude.md
+.omp/
+
+# Secrets & environment files
+.env
+.env.*
+!.env.example
+*.pem
+*.key
 
 # Editor directories and files
 .vscode/*

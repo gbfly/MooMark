@@ -1,11 +1,13 @@
 import { memo } from 'react'
 
+import type { Messages } from '../lib/i18n'
 import type { SelectedImage } from '../types'
 
 interface ThumbnailStripProps {
   images: SelectedImage[]
   currentImageId: string
   disabled: boolean
+  labels: Messages['thumbs']
   onSelect: (id: string) => void
   onRemove: (id: string) => void
   onAdd: () => void
@@ -15,12 +17,13 @@ export const ThumbnailStrip = memo(function ThumbnailStrip({
   images,
   currentImageId,
   disabled,
+  labels,
   onSelect,
   onRemove,
   onAdd,
 }: ThumbnailStripProps) {
   return (
-    <div className="thumb-strip" role="list" aria-label="已导入图片">
+    <div className="thumb-strip" role="list" aria-label={labels.listLabel}>
       {images.map((item) => {
         const active = item.id === currentImageId
         return (
@@ -34,7 +37,7 @@ export const ThumbnailStrip = memo(function ThumbnailStrip({
               type="button"
               onClick={() => onSelect(item.id)}
               title={item.name}
-              aria-label={`预览 ${item.name}`}
+              aria-label={labels.previewImage(item.name)}
               aria-current={active ? 'true' : undefined}
             >
               <img src={item.thumbnailUrl} alt={item.name} />
@@ -44,7 +47,7 @@ export const ThumbnailStrip = memo(function ThumbnailStrip({
               type="button"
               onClick={() => onRemove(item.id)}
               disabled={disabled}
-              aria-label={`移除 ${item.name}`}
+              aria-label={labels.removeImage(item.name)}
             >
               ×
             </button>
@@ -56,8 +59,8 @@ export const ThumbnailStrip = memo(function ThumbnailStrip({
         type="button"
         onClick={onAdd}
         disabled={disabled}
-        aria-label="添加更多图片"
-        title="添加更多图片"
+        aria-label={labels.addMore}
+        title={labels.addMore}
       >
         +
       </button>

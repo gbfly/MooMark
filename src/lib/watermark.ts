@@ -1,3 +1,5 @@
+import { AppError } from './errors'
+
 export type SupportedMimeType = 'image/png' | 'image/jpeg'
 
 export interface WatermarkSettings {
@@ -33,7 +35,7 @@ export interface PreviewCanvasSize {
 export const SUPPORTED_EXTENSIONS = ['png', 'jpg', 'jpeg'] as const
 
 export const DEFAULT_WATERMARK_SETTINGS: WatermarkSettings = {
-  text: '内部资料',
+  text: 'Confidential',
   fontSize: 64,
   color: '#f8fafc',
   opacity: 0.18,
@@ -488,7 +490,10 @@ export async function createThumbnailUrl(
   try {
     const context = canvas.getContext('2d')
     if (!context) {
-      throw new Error('无法获取 Canvas 绘图上下文')
+      throw new AppError(
+        'canvasContextUnavailable',
+        'Canvas 2D context is unavailable.',
+      )
     }
 
     context.imageSmoothingEnabled = true
@@ -508,7 +513,10 @@ export async function createThumbnailUrl(
     })
 
     if (!blob) {
-      throw new Error('无法生成缩略图')
+      throw new AppError(
+        'thumbnailEncodeFailed',
+        'Failed to generate thumbnail.',
+      )
     }
 
     return URL.createObjectURL(blob)
@@ -526,12 +534,15 @@ export async function renderWatermarkedBlob(
   settings: WatermarkSettings,
 ) {
   if (sourceWidth <= 0 || sourceHeight <= 0) {
-    throw new Error('图片尺寸无效')
+    throw new AppError('invalidImageSize', 'Invalid image dimensions.')
   }
 
   if (sourceWidth * sourceHeight > MAX_IMAGE_PIXELS) {
-    throw new Error(
-      `图片分辨率过高（${sourceWidth}×${sourceHeight}），超出浏览器安全导出上限（约 ${Math.round(MAX_IMAGE_PIXELS / 1_000_000)}MP）`,
+    const limitMp = Math.round(MAX_IMAGE_PIXELS / 1_000_000)
+    throw new AppError(
+      'exportResolutionTooHigh',
+      `Resolution too high (${sourceWidth}×${sourceHeight}); exceeds safe browser export limit (~${limitMp}MP).`,
+      { width: sourceWidth, height: sourceHeight, limitMp },
     )
   }
 
@@ -542,7 +553,10 @@ export async function renderWatermarkedBlob(
   try {
     const context = canvas.getContext('2d')
     if (!context) {
-      throw new Error('无法获取 Canvas 绘图上下文')
+      throw new AppError(
+        'canvasContextUnavailable',
+        'Canvas 2D context is unavailable.',
+      )
     }
 
     drawWatermarkedFrame(
@@ -559,7 +573,10 @@ export async function renderWatermarkedBlob(
     })
 
     if (!blob) {
-      throw new Error('导出失败：图片尺寸可能超出当前浏览器 Canvas 限制，请尝试缩小图片后重试。')
+      throw new AppError(
+        'exportEncodeFailed',
+        'Export failed: image dimensions may exceed your browser Canvas limit.',
+      )
     }
 
     return blob

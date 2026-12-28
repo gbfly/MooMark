@@ -1,3 +1,5 @@
+import { AppError } from './errors'
+
 export interface DecodedImage {
   source: CanvasImageSource
   width: number
@@ -9,7 +11,8 @@ function loadHtmlImage(src: string) {
   return new Promise<HTMLImageElement>((resolve, reject) => {
     const image = new Image()
     image.onload = () => resolve(image)
-    image.onerror = () => reject(new Error('无法解码图片'))
+    image.onerror = () =>
+      reject(new AppError('imageDecodeFailed', 'Unable to decode image.'))
     image.src = src
   })
 }
@@ -22,7 +25,7 @@ export async function decodeImageFile(file: File): Promise<DecodedImage> {
       })
       if (bitmap.width <= 0 || bitmap.height <= 0) {
         bitmap.close()
-        throw new Error('图片尺寸无效')
+        throw new AppError('invalidImageSize', 'Invalid image dimensions.')
       }
       return {
         source: bitmap,
@@ -39,7 +42,7 @@ export async function decodeImageFile(file: File): Promise<DecodedImage> {
   try {
     const image = await loadHtmlImage(objectUrl)
     if (image.naturalWidth <= 0 || image.naturalHeight <= 0) {
-      throw new Error('图片尺寸无效')
+      throw new AppError('invalidImageSize', 'Invalid image dimensions.')
     }
     return {
       source: image,

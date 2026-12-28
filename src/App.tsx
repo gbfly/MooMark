@@ -11,6 +11,7 @@ import {
 
 import './App.css'
 import { ThumbnailStrip } from './components/ThumbnailStrip'
+import { AppError } from './lib/errors'
 import {
   createId,
   delay,
@@ -21,6 +22,14 @@ import {
   normalizeImageFile,
   runWithConcurrency,
 } from './lib/files'
+import {
+  DEFAULT_WATERMARK_TEXT,
+  MESSAGES,
+  formatWatermarkError,
+  persistLocale,
+  readInitialLocale,
+  type Locale,
+} from './lib/i18n'
 import { DecodedImageCache, decodeImageFile } from './lib/imageCache'
 import {
   DEFAULT_WATERMARK_SETTINGS,
@@ -33,7 +42,6 @@ import {
   createThumbnailUrl,
   drawWatermarkedFrame,
   fitImageIntoBox,
-  getErrorMessage,
   renderWatermarkedBlob,
   toDisplayFormat,
 } from './lib/watermark'
@@ -52,21 +60,28 @@ async function createImageFromFile(
   index: number,
   sourcePrefix = 'image',
 ): Promise<SelectedImage> {
+  const fileName = file.name || 'unknown file'
+
   if (file.size === 0) {
-    throw new Error(`文件为空：${file.name || '未知文件'}`)
+    throw new AppError('emptyFile', `Empty file: ${fileName}`, {
+      name: fileName,
+    })
   }
 
   if (file.size > MAX_IMAGE_BYTES) {
-    throw new Error(
-      `图片过大：${file.name}（单张上限 ${Math.round(MAX_IMAGE_BYTES / (1024 * 1024))}MB）`,
+    const limitMb = Math.round(MAX_IMAGE_BYTES / (1024 * 1024))
+    throw new AppError(
+      'fileTooLarge',
+      `File too large: ${fileName} (max ${limitMb}MB)`,
+      { name: fileName, limitMb },
     )
   }
 
   const detectedMimeType = await detectImageMimeType(file)
   if (!detectedMimeType) {
-    throw new Error(
-      `不支持的格式：${file.name || '未知文件'}（仅支持真实 PNG / JPG / JPEG 图片）`,
-    )
+    throw new AppError('unsupportedFormat', `Unsupported format: ${fileName}`, {
+      name: fileName,
+    })
   }
 
   const normalizedFile = normalizeImageFile(
@@ -79,8 +94,16 @@ async function createImageFromFile(
 
   try {
     if (decoded.width * decoded.height > MAX_IMAGE_PIXELS) {
-      throw new Error(
-        `图片分辨率过高：${normalizedFile.name}（${decoded.width}×${decoded.height}，上限约 ${Math.round(MAX_IMAGE_PIXELS / 1_000_000)}MP）`,
+      const limitMp = Math.round(MAX_IMAGE_PIXELS / 1_000_000)
+      throw new AppError(
+        'resolutionTooHigh',
+        `Resolution too high: ${normalizedFile.name} (${decoded.width}×${decoded.height})`,
+        {
+          name: normalizedFile.name,
+          width: decoded.width,
+          height: decoded.height,
+          limitMp,
+        },
       )
     }
 
@@ -108,11 +131,13 @@ async function createImageFromFile(
 }
 
 function App() {
+  const [locale, setLocale] = useState<Locale>(() => readInitialLocale())
   const [images, setImages] = useState<SelectedImage[]>([])
   const [currentImageId, setCurrentImageId] = useState<string | null>(null)
-  const [settings, setSettings] = useState<WatermarkSettings>(
-    DEFAULT_WATERMARK_SETTINGS,
-  )
+  const [settings, setSettings] = useState<WatermarkSettings>(() => ({
+    ...DEFAULT_WATERMARK_SETTINGS,
+    text: DEFAULT_WATERMARK_TEXT[readInitialLocale()],
+  }))
   const [notice, setNotice] = useState<NoticeState | null>(null)
   const [isImporting, setIsImporting] = useState(false)
   const [isDragging, setIsDragging] = useState(false)
@@ -135,17 +160,51 @@ function App() {
   const isExportingRef = useRef(false)
   const exportCancelRef = useRef(false)
   const mountedRef = useRef(true)
+  const messagesRef = useRef(MESSAGES[locale])
 
   if (!decodedImageCacheRef.current) {
     decodedImageCacheRef.current = new DecodedImageCache(DECODED_CACHE_LIMIT)
   }
 
+  const t = MESSAGES[locale]
   const previewSettings = useDeferredValue(settings)
   const currentImage = images.find((item) => item.id === currentImageId) ?? null
   const currentImageIndex = currentImage
     ? images.findIndex((item) => item.id === currentImage.id) + 1
     : 0
   const isBusy = isImporting || exportProgress.running
+
+  useEffect(() => {
+    messagesRef.current = t
+    persistLocale(locale)
+    document.documentElement.lang = t.meta.htmlLang
+    document.title = t.meta.title
+    const descriptionMeta = document.querySelector('meta[name="description"]')
+    if (descriptionMeta) {
+      descriptionMeta.setAttribute('content', t.meta.description)
+    }
+  }, [locale, t])
+
+  const handleLocaleChange = useCallback(
+    (nextLocale: Locale) => {
+      if (nextLocale === locale) {
+        return
+      }
+      const prevDefaultText = DEFAULT_WATERMARK_TEXT[locale]
+      const nextDefaultText = DEFAULT_WATERMARK_TEXT[nextLocale]
+      setLocale(nextLocale)
+      setNotice(null)
+      // Update the watermark text only when the user is still using the default placeholder.
+      if (!isExportingRef.current) {
+        setSettings((previous) =>
+          previous.text === prevDefaultText
+            ? { ...previous, text: nextDefaultText }
+            : previous,
+        )
+      }
+    },
+    [locale],
+  )
 
   const setImagesSync = useCallback((nextImages: SelectedImage[]) => {
     imagesRef.current = nextImages
@@ -198,13 +257,15 @@ function App() {
         return
       }
 
+      const activeMessages = messagesRef.current
+
       if (isExportingRef.current) {
-        setNotice({ kind: 'info', text: '正在导出图片，请等待导出完成后再添加。' })
+        setNotice({ kind: 'info', text: activeMessages.notices.busyExportingAdd })
         return
       }
 
       if (isImportingRef.current) {
-        setNotice({ kind: 'info', text: '正在载入上一批图片，请稍候再试。' })
+        setNotice({ kind: 'info', text: activeMessages.notices.busyImportingAdd })
         return
       }
 
@@ -213,7 +274,7 @@ function App() {
       if (remainingSlots <= 0) {
         setNotice({
           kind: 'error',
-          text: `一次最多导入 ${MAX_BATCH_IMAGES} 张图片。`,
+          text: activeMessages.notices.batchLimitReached(MAX_BATCH_IMAGES),
         })
         return
       }
@@ -228,26 +289,28 @@ function App() {
 
       for (const [index, file] of rawFiles.entries()) {
         if (candidates.length >= remainingSlots) {
-          warnings.push(`已达到 ${MAX_BATCH_IMAGES} 张上限，其余图片已跳过。`)
+          warnings.push(activeMessages.notices.batchLimitSkipped(MAX_BATCH_IMAGES))
           break
         }
 
+        const fileName = file.name || activeMessages.unknownFile
+
         if (file.size === 0) {
-          warnings.push(`文件为空：${file.name || '未知文件'}`)
+          warnings.push(activeMessages.errors.emptyFile({ name: fileName }))
           continue
         }
 
         if (file.size > MAX_IMAGE_BYTES) {
+          const limitMb = Math.round(MAX_IMAGE_BYTES / (1024 * 1024))
           warnings.push(
-            `图片过大：${file.name}（单张上限 ${Math.round(MAX_IMAGE_BYTES / (1024 * 1024))}MB）`,
+            activeMessages.errors.fileTooLarge({ name: fileName, limitMb }),
           )
           continue
         }
 
         if (plannedBytes + file.size > MAX_BATCH_BYTES) {
-          warnings.push(
-            `已达到总大小上限（${Math.round(MAX_BATCH_BYTES / (1024 * 1024))}MB），其余图片已跳过。`,
-          )
+          const maxMb = Math.round(MAX_BATCH_BYTES / (1024 * 1024))
+          warnings.push(activeMessages.notices.totalSizeLimitSkipped(maxMb))
           break
         }
 
@@ -258,7 +321,7 @@ function App() {
       if (candidates.length === 0) {
         setNotice({
           kind: 'error',
-          text: warnings[0] ?? '未导入任何图片。',
+          text: warnings[0] ?? activeMessages.notices.noneImported,
         })
         return
       }
@@ -283,6 +346,7 @@ function App() {
           return
         }
 
+        const latestMessages = messagesRef.current
         const latestList = imagesRef.current
         const knownKeys = new Set(latestList.map((item) => item.sourceKey))
         const availableSlots = Math.max(0, MAX_BATCH_IMAGES - latestList.length)
@@ -290,7 +354,7 @@ function App() {
 
         for (const result of settled) {
           if (result.status === 'rejected') {
-            warnings.push(getErrorMessage(result.reason))
+            warnings.push(formatWatermarkError(result.reason, latestMessages))
             continue
           }
 
@@ -298,13 +362,13 @@ function App() {
 
           if (accepted.length >= availableSlots) {
             URL.revokeObjectURL(item.thumbnailUrl)
-            warnings.push(`已达到 ${MAX_BATCH_IMAGES} 张上限，其余图片已跳过。`)
+            warnings.push(latestMessages.notices.batchLimitSkipped(MAX_BATCH_IMAGES))
             continue
           }
 
           if (knownKeys.has(item.sourceKey)) {
             URL.revokeObjectURL(item.thumbnailUrl)
-            warnings.push(`已跳过重复图片：${item.name}`)
+            warnings.push(latestMessages.notices.duplicateSkipped(item.name))
             continue
           }
 
@@ -323,19 +387,22 @@ function App() {
         if (accepted.length === 0) {
           setNotice({
             kind: 'error',
-            text: warnings[0] ?? '未导入任何图片。',
+            text: warnings[0] ?? latestMessages.notices.noneImported,
           })
         } else if (warnings.length > 0) {
           setNotice({
             kind: 'info',
-            text: `已导入 ${accepted.length} 张，${warnings[0]}`,
+            text: latestMessages.notices.importedWithWarning(
+              accepted.length,
+              warnings[0],
+            ),
           })
         }
       } catch (error) {
         if (mountedRef.current) {
           setNotice({
             kind: 'error',
-            text: getErrorMessage(error),
+            text: formatWatermarkError(error, messagesRef.current),
           })
         }
       } finally {
@@ -437,7 +504,10 @@ function App() {
 
         const context = canvasNode.getContext('2d')
         if (!context) {
-          throw new Error('无法获取 Canvas 绘图上下文')
+          throw new AppError(
+            'canvasContextUnavailable',
+            'Canvas 2D context is unavailable.',
+          )
         }
 
         drawWatermarkedFrame(
@@ -452,7 +522,7 @@ function App() {
       } catch (error) {
         if (!cancelled) {
           clearCanvas()
-          setPreviewError(getErrorMessage(error))
+          setPreviewError(formatWatermarkError(error, messagesRef.current))
         }
       }
     }
@@ -598,14 +668,15 @@ function App() {
       return
     }
 
+    const activeMessages = messagesRef.current
     const exportImages = [...imagesRef.current]
     if (exportImages.length === 0) {
-      setNotice({ kind: 'error', text: '请先添加图片。' })
+      setNotice({ kind: 'error', text: activeMessages.notices.needImage })
       return
     }
 
     if (!settings.text.trim()) {
-      setNotice({ kind: 'error', text: '请输入水印文字。' })
+      setNotice({ kind: 'error', text: activeMessages.notices.needText })
       return
     }
 
@@ -666,7 +737,7 @@ function App() {
         } catch (error) {
           failed += 1
           if (!firstError) {
-            firstError = getErrorMessage(error)
+            firstError = formatWatermarkError(error, messagesRef.current)
           }
         }
       }
@@ -682,23 +753,33 @@ function App() {
       return
     }
 
+    const latestMessages = messagesRef.current
+
     if (cancelledCount > 0) {
       setNotice({
         kind: 'info',
-        text: `已取消导出：已触发下载 ${succeeded} 张，未处理 ${cancelledCount} 张${failed > 0 ? `，失败 ${failed} 张` : ''}。`,
+        text: latestMessages.notices.exportCancelled(
+          succeeded,
+          cancelledCount,
+          failed,
+        ),
       })
     } else if (failed === 0) {
       setNotice({
         kind: 'success',
         text:
           succeeded === 1
-            ? '已触发加水印图片下载。'
-            : `已触发 ${succeeded} 张图片的下载，如被浏览器拦截请允许多个文件下载。`,
+            ? latestMessages.notices.exportSuccessSingle
+            : latestMessages.notices.exportSuccessBatch(succeeded),
       })
     } else {
       setNotice({
         kind: 'error',
-        text: `成功 ${succeeded} 张，失败 ${failed} 张${firstError ? `：${firstError}` : ''}`,
+        text: latestMessages.notices.exportPartialError(
+          succeeded,
+          failed,
+          firstError,
+        ),
       })
     }
   }
@@ -706,10 +787,10 @@ function App() {
   const canExport =
     images.length > 0 && settings.text.trim().length > 0 && !isBusy
   const exportLabel = exportProgress.running
-    ? `处理中 ${exportProgress.current}/${exportProgress.total}`
+    ? t.controls.exporting(exportProgress.current, exportProgress.total)
     : images.length > 1
-      ? `下载全部 (${images.length})`
-      : '下载图片'
+      ? t.controls.exportAll(images.length)
+      : t.controls.exportSingle
 
   return (
     <div
@@ -738,19 +819,45 @@ function App() {
             height={28}
           />
           <div className="brand-copy">
-            <h1>Watermarker</h1>
-            <span>纯本地处理 · 图片不会上传</span>
+            <h1>{t.brand.name}</h1>
+            <span>{t.brand.tagline}</span>
           </div>
         </div>
 
         <div className="topbar-actions">
+          <div
+            className="lang-switch"
+            role="group"
+            aria-label={t.language.groupLabel}
+          >
+            <button
+              className={`lang-btn ${locale === 'en' ? 'lang-btn-active' : ''}`}
+              type="button"
+              aria-pressed={locale === 'en'}
+              onClick={() => handleLocaleChange('en')}
+            >
+              {t.language.en}
+            </button>
+            <button
+              className={`lang-btn ${locale === 'zh' ? 'lang-btn-active' : ''}`}
+              type="button"
+              aria-pressed={locale === 'zh'}
+              onClick={() => handleLocaleChange('zh')}
+            >
+              {t.language.zh}
+            </button>
+          </div>
           <button
             className="btn btn-secondary"
             type="button"
             onClick={openFilePicker}
             disabled={isBusy}
           >
-            {isImporting ? '载入中…' : images.length > 0 ? '添加图片' : '选择图片'}
+            {isImporting
+              ? t.topbar.loading
+              : images.length > 0
+                ? t.topbar.addImages
+                : t.topbar.selectImages}
           </button>
           {images.length > 0 ? (
             <button
@@ -759,7 +866,7 @@ function App() {
               onClick={clearImages}
               disabled={isBusy}
             >
-              清空
+              {t.topbar.clear}
             </button>
           ) : null}
         </div>
@@ -776,7 +883,7 @@ function App() {
             className="notice-close"
             type="button"
             onClick={() => setNotice(null)}
-            aria-label="关闭提示"
+            aria-label={t.topbar.closeNotice}
           >
             ×
           </button>
@@ -784,7 +891,7 @@ function App() {
       ) : null}
 
       <main className="layout">
-        <section className="preview-pane" aria-label="图片预览">
+        <section className="preview-pane" aria-label={t.preview.paneLabel}>
           {currentImage ? (
             <>
               <div className="preview-bar">
@@ -803,11 +910,11 @@ function App() {
                   ref={canvasRef}
                   className="preview-canvas"
                   role="img"
-                  aria-label={`${currentImage.name} 的水印预览`}
+                  aria-label={t.preview.canvasLabel(currentImage.name)}
                 />
                 {previewError ? (
                   <div className="preview-error-overlay" role="alert">
-                    <p>预览失败：{previewError}</p>
+                    <p>{t.preview.failed(previewError)}</p>
                     <button
                       className="btn btn-secondary"
                       type="button"
@@ -817,12 +924,12 @@ function App() {
                         setPreviewRetryToken((value) => value + 1)
                       }}
                     >
-                      重试
+                      {t.preview.retry}
                     </button>
                   </div>
                 ) : null}
                 {isDragging ? (
-                  <div className="drop-overlay">松开以添加更多图片</div>
+                  <div className="drop-overlay">{t.preview.dropOverlay}</div>
                 ) : null}
               </div>
 
@@ -830,6 +937,7 @@ function App() {
                 images={images}
                 currentImageId={currentImage.id}
                 disabled={isBusy}
+                labels={t.thumbs}
                 onSelect={handleSelectImage}
                 onRemove={handleRemoveImage}
                 onAdd={openFilePicker}
@@ -858,17 +966,19 @@ function App() {
                   <line x1="12" y1="3" x2="12" y2="15" />
                 </svg>
               </span>
-              <strong>{isDragging ? '松开即可导入' : '点击或拖拽图片到这里'}</strong>
-              <span>支持 PNG、JPG、JPEG · 可多选 · 支持 Ctrl+V 粘贴截图</span>
+              <strong>
+                {isDragging ? t.preview.dropzoneActive : t.preview.dropzoneIdle}
+              </strong>
+              <span>{t.preview.dropzoneHint}</span>
             </button>
           )}
         </section>
 
-        <aside className="controls-pane" aria-label="水印设置">
+        <aside className="controls-pane" aria-label={t.controls.paneLabel}>
           <fieldset className="controls-fieldset" disabled={exportProgress.running}>
             <div className="field">
               <label className="field-label" htmlFor="watermark-text">
-                文字
+                {t.controls.textLabel}
               </label>
               <input
                 id="watermark-text"
@@ -876,7 +986,7 @@ function App() {
                 type="text"
                 value={settings.text}
                 maxLength={60}
-                placeholder="例如：内部资料"
+                placeholder={t.controls.textPlaceholder}
                 onChange={(event) => updateSetting('text', event.target.value)}
               />
             </div>
@@ -884,7 +994,7 @@ function App() {
             <div className="field">
               <div className="field-head">
                 <label className="field-label" htmlFor="watermark-size">
-                  字号
+                  {t.controls.sizeLabel}
                 </label>
                 <span className="field-value">{settings.fontSize} px</span>
               </div>
@@ -905,7 +1015,7 @@ function App() {
             <div className="field">
               <div className="field-head">
                 <label className="field-label" htmlFor="watermark-opacity">
-                  透明
+                  {t.controls.opacityLabel}
                 </label>
                 <span className="field-value">
                   {Math.round(settings.opacity * 100)}%
@@ -928,7 +1038,7 @@ function App() {
             <div className="field">
               <div className="field-head">
                 <label className="field-label" htmlFor="watermark-rotation">
-                  旋转
+                  {t.controls.rotationLabel}
                 </label>
                 <span className="field-value">{settings.rotation}°</span>
               </div>
@@ -947,8 +1057,12 @@ function App() {
             </div>
 
             <div className="field">
-              <span className="field-label">颜色</span>
-              <div className="swatches" role="group" aria-label="常用颜色">
+              <span className="field-label">{t.controls.colorLabel}</span>
+              <div
+                className="swatches"
+                role="group"
+                aria-label={t.controls.swatchesLabel}
+              >
                 {WATERMARK_COLOR_PRESETS.map((color) => {
                   const active =
                     settings.color.toLowerCase() === color.toLowerCase()
@@ -958,7 +1072,7 @@ function App() {
                       type="button"
                       className={`swatch ${active ? 'swatch-active' : ''}`}
                       style={{ backgroundColor: color }}
-                      aria-label={`选择颜色 ${color}`}
+                      aria-label={t.controls.selectColor(color)}
                       aria-pressed={active}
                       onClick={() => updateSetting('color', color)}
                     />
@@ -971,7 +1085,7 @@ function App() {
                   type="color"
                   value={settings.color}
                   onChange={(event) => updateSetting('color', event.target.value)}
-                  aria-label="自定义颜色"
+                  aria-label={t.controls.customColorLabel}
                 />
                 <span>{settings.color.toUpperCase()}</span>
               </label>
@@ -993,13 +1107,13 @@ function App() {
                 type="button"
                 onClick={handleCancelExport}
               >
-                取消导出
+                {t.controls.cancelExport}
               </button>
             ) : null}
             <p className="controls-hint">
               {images.length > 1
-                ? '平铺密度自动适配，导出时将逐张触发下载，并清除 EXIF / ICC 元数据。'
-                : '平铺密度自动适配，保留原图分辨率与格式，导出时会清除 EXIF / ICC 元数据。'}
+                ? t.controls.hintBatch
+                : t.controls.hintSingle}
             </p>
           </div>
         </aside>

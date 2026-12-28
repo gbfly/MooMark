@@ -1,7 +1,7 @@
 {
   "name": "watermarker",
   "private": true,
-  "version": "0.1.3",
+  "version": "1.0.0",
   "description": "Pure frontend web app for adding tiled text watermarks to images",
   "type": "module",
   "engines": {

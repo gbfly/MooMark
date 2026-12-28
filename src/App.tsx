@@ -1,9 +1,8 @@
-import { invoke, isTauri } from '@tauri-apps/api/core'
-import { ask, message, open as openDialog } from '@tauri-apps/plugin-dialog'
-import { readFile } from '@tauri-apps/plugin-fs'
 import {
   startTransition,
   type ChangeEvent,
+  type DragEvent,
+  useCallback,
   useDeferredValue,
   useEffect,
   useRef,
@@ -11,187 +10,101 @@ import {
 } from 'react'
 
 import './App.css'
-import { InspectorPanel } from './components/InspectorPanel'
-import { PreviewWorkspace } from './components/PreviewWorkspace'
-import { WorkspaceHeader } from './components/WorkspaceHeader'
+import { ThumbnailStrip } from './components/ThumbnailStrip'
+import {
+  createId,
+  delay,
+  detectImageMimeType,
+  downloadBlob,
+  formatFileSize,
+  isEditableElement,
+  normalizeImageFile,
+  runWithConcurrency,
+} from './lib/files'
+import { DecodedImageCache, decodeImageFile } from './lib/imageCache'
 import {
   DEFAULT_WATERMARK_SETTINGS,
-  IMAGE_FILTERS,
+  MAX_BATCH_BYTES,
   MAX_BATCH_IMAGES,
   MAX_IMAGE_BYTES,
+  MAX_IMAGE_PIXELS,
+  WATERMARK_COLOR_PRESETS,
   buildExportFileName,
   createThumbnailUrl,
   drawWatermarkedFrame,
   fitImageIntoBox,
   getErrorMessage,
-  getFileName,
-  inferMimeType,
-  isSupportedImage,
-  loadImage,
-  loadImageFromBytes,
   renderWatermarkedBlob,
+  toDisplayFormat,
 } from './lib/watermark'
 import type { WatermarkSettings } from './lib/watermark'
-import type {
-  ExportResult,
-  ExportState,
-  NoticeState,
-  SavedExportResult,
-  SelectedImage,
-} from './workspace-types'
+import type { ExportProgress, NoticeState, SelectedImage } from './types'
 
-const IS_TAURI = isTauri()
-const PREVIEW_MAX_WIDTH = 1280
-const PREVIEW_MAX_HEIGHT = 860
+const PREVIEW_MAX_WIDTH = 1400
+const PREVIEW_MAX_HEIGHT = 920
+const PREVIEW_MAX_DPR = 2
+const DOWNLOAD_GAP_MS = 120
+const IMPORT_CONCURRENCY = 3
+const DECODED_CACHE_LIMIT = 4
 
-function createId() {
-  return typeof crypto.randomUUID === 'function'
-    ? crypto.randomUUID()
-    : `${Date.now()}-${Math.random().toString(16).slice(2)}`
-}
-
-function downloadBlob(blob: Blob, fileName: string) {
-  const objectUrl = URL.createObjectURL(blob)
-  const link = document.createElement('a')
-  link.href = objectUrl
-  link.download = fileName
-  link.click()
-  setTimeout(() => URL.revokeObjectURL(objectUrl), 0)
-}
-
-function revokeThumbnail(image: SelectedImage) {
-  URL.revokeObjectURL(image.thumbnailUrl)
-}
-
-async function saveExportedImage(
-  outputDir: string,
-  imageName: string,
-  bytes: Uint8Array,
-) {
-  return invoke<SavedExportResult>('save_exported_image', {
-    outputDir,
-    imageName,
-    bytes,
-  })
-}
-
-async function loadSelectedImage(image: SelectedImage) {
-  if (image.source.kind === 'file') {
-    const objectUrl = URL.createObjectURL(image.source.file)
-
-    try {
-      return await loadImage(objectUrl)
-    } finally {
-      URL.revokeObjectURL(objectUrl)
-    }
-  }
-
-  const bytes = await readFile(image.source.path)
-  return loadImageFromBytes(bytes, image.mimeType)
-}
-
-async function createImageFromPath(path: string): Promise<SelectedImage> {
-  if (!isSupportedImage(path)) {
-    throw new Error(`不支持的图片格式：${getFileName(path)}`)
-  }
-
-  const bytes = await readFile(path)
-
-  if (bytes.byteLength > MAX_IMAGE_BYTES) {
-    throw new Error(
-      `图片过大：${getFileName(path)}（上限 ${Math.round(MAX_IMAGE_BYTES / (1024 * 1024))}MB）`,
-    )
-  }
-
-  const mimeType = inferMimeType(path)
-  const decoded = await loadImageFromBytes(bytes, mimeType)
-  const thumbnailUrl = await createThumbnailUrl(
-    decoded,
-    decoded.naturalWidth,
-    decoded.naturalHeight,
-  )
-
-  return {
-    id: createId(),
-    sourceKey: path,
-    name: getFileName(path),
-    mimeType,
-    width: decoded.naturalWidth,
-    height: decoded.naturalHeight,
-    sizeBytes: bytes.byteLength,
-    source: { kind: 'path', path },
-    thumbnailUrl,
-  }
-}
-
-async function createImageFromFile(file: File): Promise<SelectedImage> {
-  if (!isSupportedImage(file.name)) {
-    throw new Error(`不支持的图片格式：${file.name}`)
+async function createImageFromFile(
+  file: File,
+  index: number,
+  sourcePrefix = 'image',
+): Promise<SelectedImage> {
+  if (file.size === 0) {
+    throw new Error(`文件为空：${file.name || '未知文件'}`)
   }
 
   if (file.size > MAX_IMAGE_BYTES) {
     throw new Error(
-      `图片过大：${file.name}（上限 ${Math.round(MAX_IMAGE_BYTES / (1024 * 1024))}MB）`,
+      `图片过大：${file.name}（单张上限 ${Math.round(MAX_IMAGE_BYTES / (1024 * 1024))}MB）`,
     )
   }
 
-  const mimeType = inferMimeType(file.name)
-  const objectUrl = URL.createObjectURL(file)
+  const detectedMimeType = await detectImageMimeType(file)
+  if (!detectedMimeType) {
+    throw new Error(
+      `不支持的格式：${file.name || '未知文件'}（仅支持真实 PNG / JPG / JPEG 图片）`,
+    )
+  }
+
+  const normalizedFile = normalizeImageFile(
+    file,
+    detectedMimeType,
+    index,
+    sourcePrefix,
+  )
+  const decoded = await decodeImageFile(normalizedFile)
 
   try {
-    const decoded = await loadImage(objectUrl)
+    if (decoded.width * decoded.height > MAX_IMAGE_PIXELS) {
+      throw new Error(
+        `图片分辨率过高：${normalizedFile.name}（${decoded.width}×${decoded.height}，上限约 ${Math.round(MAX_IMAGE_PIXELS / 1_000_000)}MP）`,
+      )
+    }
+
     const thumbnailUrl = await createThumbnailUrl(
-      decoded,
-      decoded.naturalWidth,
-      decoded.naturalHeight,
+      decoded.source,
+      decoded.width,
+      decoded.height,
+      detectedMimeType,
     )
 
     return {
       id: createId(),
-      sourceKey: `${file.name}:${file.size}:${file.lastModified}`,
-      name: file.name,
-      mimeType,
-      width: decoded.naturalWidth,
-      height: decoded.naturalHeight,
-      sizeBytes: file.size,
-      source: { kind: 'file', file },
+      sourceKey: `${normalizedFile.name}:${normalizedFile.size}:${normalizedFile.lastModified}`,
+      name: normalizedFile.name,
+      mimeType: detectedMimeType,
+      width: decoded.width,
+      height: decoded.height,
+      sizeBytes: normalizedFile.size,
+      file: normalizedFile,
       thumbnailUrl,
     }
   } finally {
-    URL.revokeObjectURL(objectUrl)
+    decoded.close()
   }
-}
-
-async function pickImagesFromDesktop() {
-  const selection = await openDialog({
-    title: '选择图片',
-    filters: IMAGE_FILTERS.map((filter) => ({
-      name: filter.name,
-      extensions: [...filter.extensions],
-    })),
-    multiple: true,
-  })
-
-  if (selection === null) {
-    return []
-  }
-
-  return Array.isArray(selection) ? selection : [selection]
-}
-
-async function pickOutputDirectory() {
-  const selection = await openDialog({
-    title: '选择输出文件夹',
-    directory: true,
-    multiple: false,
-    recursive: true,
-  })
-
-  if (selection === null || Array.isArray(selection)) {
-    return null
-  }
-
-  return selection
 }
 
 function App() {
@@ -200,138 +113,103 @@ function App() {
   const [settings, setSettings] = useState<WatermarkSettings>(
     DEFAULT_WATERMARK_SETTINGS,
   )
-  const [outputDir, setOutputDir] = useState<string | null>(null)
-  const [notice, setNotice] = useState<NoticeState | null>({
-    kind: 'info',
-    text: IS_TAURI
-      ? '先导入图片，再调整水印参数并导出到新的文件夹。'
-      : '浏览器模式会直接下载处理后的图片。',
-  })
+  const [notice, setNotice] = useState<NoticeState | null>(null)
   const [isImporting, setIsImporting] = useState(false)
-  const [exportState, setExportState] = useState<ExportState>({
-    status: 'idle',
+  const [isDragging, setIsDragging] = useState(false)
+  const [exportProgress, setExportProgress] = useState<ExportProgress>({
+    running: false,
     current: 0,
     total: 0,
-    results: [],
   })
   const [previewError, setPreviewError] = useState<string | null>(null)
-  const [showExportResults, setShowExportResults] = useState(false)
+  const [previewRetryToken, setPreviewRetryToken] = useState(0)
+
   const canvasRef = useRef<HTMLCanvasElement | null>(null)
   const fileInputRef = useRef<HTMLInputElement | null>(null)
-  const decodedImageCacheRef = useRef(new Map<string, HTMLImageElement>())
+  const dragDepthRef = useRef(0)
+  const decodedImageCacheRef = useRef<DecodedImageCache | null>(null)
   const activeThumbnailUrlsRef = useRef(new Set<string>())
+  const imagesRef = useRef<SelectedImage[]>([])
+  const currentImageIdRef = useRef<string | null>(null)
+  const isImportingRef = useRef(false)
+  const isExportingRef = useRef(false)
+  const exportCancelRef = useRef(false)
+  const mountedRef = useRef(true)
+
+  if (!decodedImageCacheRef.current) {
+    decodedImageCacheRef.current = new DecodedImageCache(DECODED_CACHE_LIMIT)
+  }
+
   const previewSettings = useDeferredValue(settings)
   const currentImage = images.find((item) => item.id === currentImageId) ?? null
   const currentImageIndex = currentImage
-    ? images.findIndex((image) => image.id === currentImage.id) + 1
+    ? images.findIndex((item) => item.id === currentImage.id) + 1
     : 0
-  const successCount = exportState.results.filter(
-    (result) => result.status === 'success',
-  ).length
-  const failureCount = exportState.results.length - successCount
+  const isBusy = isImporting || exportProgress.running
+
+  const setImagesSync = useCallback((nextImages: SelectedImage[]) => {
+    imagesRef.current = nextImages
+    startTransition(() => {
+      setImages(nextImages)
+    })
+  }, [])
+
+  const setCurrentImageIdSync = useCallback((nextId: string | null) => {
+    currentImageIdRef.current = nextId
+    startTransition(() => {
+      setCurrentImageId(nextId)
+    })
+  }, [])
 
   useEffect(() => {
+    mountedRef.current = true
     const decodedImageCache = decodedImageCacheRef.current
     const activeThumbnailUrls = activeThumbnailUrlsRef.current
 
     return () => {
+      mountedRef.current = false
+      exportCancelRef.current = true
       for (const url of activeThumbnailUrls) {
         URL.revokeObjectURL(url)
       }
       activeThumbnailUrls.clear()
-      decodedImageCache.clear()
+      decodedImageCache?.clear()
     }
   }, [])
 
+  // Reset drag overlay if the user cancels dragging outside the window.
   useEffect(() => {
-    const canvasNode = canvasRef.current
-
-    if (!canvasNode) {
-      return
+    function resetDragState() {
+      dragDepthRef.current = 0
+      setIsDragging(false)
     }
 
-    const previewCanvas = canvasNode
-    const contextNode = previewCanvas.getContext('2d')
-
-    if (!contextNode) {
-      return
+    window.addEventListener('dragend', resetDragState)
+    window.addEventListener('blur', resetDragState)
+    return () => {
+      window.removeEventListener('dragend', resetDragState)
+      window.removeEventListener('blur', resetDragState)
     }
+  }, [])
 
-    const previewContext = contextNode
-    let cancelled = false
-
-    async function renderPreview() {
-      if (!currentImage) {
-        previewCanvas.width = PREVIEW_MAX_WIDTH
-        previewCanvas.height = PREVIEW_MAX_HEIGHT
-        previewContext.clearRect(0, 0, previewCanvas.width, previewCanvas.height)
-        setPreviewError(null)
+  const importFiles = useCallback(
+    async (rawFiles: File[], sourcePrefix = 'image') => {
+      if (rawFiles.length === 0) {
         return
       }
 
-      try {
-        let image = decodedImageCacheRef.current.get(currentImage.id)
-
-        if (!image) {
-          image = await loadSelectedImage(currentImage)
-
-          if (cancelled) {
-            return
-          }
-
-          decodedImageCacheRef.current.set(currentImage.id, image)
-        }
-
-        if (cancelled) {
-          return
-        }
-
-        const fitted = fitImageIntoBox(
-          image.naturalWidth,
-          image.naturalHeight,
-          PREVIEW_MAX_WIDTH,
-          PREVIEW_MAX_HEIGHT,
-        )
-
-        previewCanvas.width = fitted.width
-        previewCanvas.height = fitted.height
-
-        const refreshedContext = previewCanvas.getContext('2d')
-
-        if (!refreshedContext) {
-          throw new Error('Canvas 2D context is unavailable')
-        }
-
-        drawWatermarkedFrame(
-          refreshedContext,
-          image,
-          fitted.width,
-          fitted.height,
-          previewSettings,
-          fitted.scale,
-        )
-        setPreviewError(null)
-      } catch (error) {
-        if (!cancelled) {
-          setPreviewError(getErrorMessage(error))
-        }
+      if (isExportingRef.current) {
+        setNotice({ kind: 'info', text: '正在导出图片，请等待导出完成后再添加。' })
+        return
       }
-    }
 
-    void renderPreview()
+      if (isImportingRef.current) {
+        setNotice({ kind: 'info', text: '正在载入上一批图片，请稍候再试。' })
+        return
+      }
 
-    return () => {
-      cancelled = true
-    }
-  }, [currentImage, previewSettings])
-
-  async function handleImageSelection(nextImages: Promise<SelectedImage[]>) {
-    setIsImporting(true)
-    setNotice(null)
-
-    try {
-      const remainingSlots = MAX_BATCH_IMAGES - images.length
-
+      const currentList = imagesRef.current
+      const remainingSlots = MAX_BATCH_IMAGES - currentList.length
       if (remainingSlots <= 0) {
         setNotice({
           kind: 'error',
@@ -340,451 +218,791 @@ function App() {
         return
       }
 
-      const loadedImages = await nextImages
-      const rejectedMessages: string[] = []
-      const knownKeys = new Set(images.map((image) => image.sourceKey))
-      const uniqueImages: SelectedImage[] = []
-      for (const image of loadedImages) {
-        if (uniqueImages.length >= remainingSlots) {
-          rejectedMessages.push(`已达到 ${MAX_BATCH_IMAGES} 张上限，其余图片已跳过。`)
-          revokeThumbnail(image)
+      const currentTotalBytes = currentList.reduce(
+        (sum, item) => sum + item.sizeBytes,
+        0,
+      )
+      const warnings: string[] = []
+      const candidates: Array<{ file: File; index: number }> = []
+      let plannedBytes = currentTotalBytes
+
+      for (const [index, file] of rawFiles.entries()) {
+        if (candidates.length >= remainingSlots) {
+          warnings.push(`已达到 ${MAX_BATCH_IMAGES} 张上限，其余图片已跳过。`)
+          break
+        }
+
+        if (file.size === 0) {
+          warnings.push(`文件为空：${file.name || '未知文件'}`)
           continue
         }
 
-        if (knownKeys.has(image.sourceKey)) {
-          rejectedMessages.push(`已跳过重复图片：${image.name}`)
-          revokeThumbnail(image)
+        if (file.size > MAX_IMAGE_BYTES) {
+          warnings.push(
+            `图片过大：${file.name}（单张上限 ${Math.round(MAX_IMAGE_BYTES / (1024 * 1024))}MB）`,
+          )
           continue
         }
 
-        knownKeys.add(image.sourceKey)
-        uniqueImages.push(image)
-      }
-
-      for (const image of uniqueImages) {
-        activeThumbnailUrlsRef.current.add(image.thumbnailUrl)
-      }
-
-      startTransition(() => {
-        if (uniqueImages.length > 0 && !currentImageId) {
-          setCurrentImageId(uniqueImages[0].id)
+        if (plannedBytes + file.size > MAX_BATCH_BYTES) {
+          warnings.push(
+            `已达到总大小上限（${Math.round(MAX_BATCH_BYTES / (1024 * 1024))}MB），其余图片已跳过。`,
+          )
+          break
         }
-        setImages((previous) => [...previous, ...uniqueImages])
-      })
 
-      if (loadedImages.length === 0 || uniqueImages.length === 0) {
-        setNotice({
-          kind: 'info',
-          text: rejectedMessages[0] ?? '没有新增图片。',
-        })
-        return
+        plannedBytes += file.size
+        candidates.push({ file, index })
       }
 
-      if (rejectedMessages.length > 0) {
-        setNotice({
-          kind: 'info',
-          text: `已载入 ${uniqueImages.length} 张。${rejectedMessages[0]}`,
-        })
-      } else {
-        setNotice({
-          kind: 'success',
-          text: `已载入 ${uniqueImages.length} 张图片。`,
-        })
-      }
-    } catch (error) {
-      setNotice({
-        kind: 'error',
-        text: getErrorMessage(error),
-      })
-    } finally {
-      setIsImporting(false)
-    }
-  }
-
-  async function handlePickImages() {
-    if (IS_TAURI) {
-      const paths = await pickImagesFromDesktop()
-
-      if (paths.length === 0) {
-        return
-      }
-
-      const settled = await Promise.allSettled(paths.map(createImageFromPath))
-      const loaded: SelectedImage[] = []
-      const errors: string[] = []
-
-      for (const result of settled) {
-        if (result.status === 'fulfilled') {
-          loaded.push(result.value)
-        } else {
-          errors.push(getErrorMessage(result.reason))
-        }
-      }
-
-      if (errors.length > 0 && loaded.length === 0) {
+      if (candidates.length === 0) {
         setNotice({
           kind: 'error',
-          text: errors[0],
+          text: warnings[0] ?? '未导入任何图片。',
         })
         return
       }
 
-      await handleImageSelection(Promise.resolve(loaded))
-
-      if (errors.length > 0) {
-        setNotice({
-          kind: 'info',
-          text: `部分图片导入失败：${errors[0]}`,
-        })
-      }
-      return
-    }
-
-    fileInputRef.current?.click()
-  }
-
-  async function handleBrowserFileChange(event: ChangeEvent<HTMLInputElement>) {
-    const files = Array.from(event.target.files ?? [])
-    event.target.value = ''
-
-    if (files.length === 0) {
-      return
-    }
-
-    const settled = await Promise.allSettled(files.map(createImageFromFile))
-    const loaded: SelectedImage[] = []
-    const errors: string[] = []
-
-    for (const result of settled) {
-      if (result.status === 'fulfilled') {
-        loaded.push(result.value)
-      } else {
-        errors.push(getErrorMessage(result.reason))
-      }
-    }
-
-    if (errors.length > 0 && loaded.length === 0) {
-      setNotice({
-        kind: 'error',
-        text: errors[0],
-      })
-      return
-    }
-
-    await handleImageSelection(Promise.resolve(loaded))
-
-    if (errors.length > 0) {
-      setNotice({
-        kind: 'info',
-        text: `部分图片导入失败：${errors[0]}`,
-      })
-    }
-  }
-
-  async function handlePickOutputDir() {
-    const nextOutputDir = await pickOutputDirectory()
-
-    if (!nextOutputDir) {
-      return
-    }
-
-    setOutputDir(nextOutputDir)
-    setNotice({
-      kind: 'success',
-      text: `输出文件夹已更新：${nextOutputDir}`,
-    })
-  }
-
-  function removeImage(imageId: string) {
-    decodedImageCacheRef.current.delete(imageId)
-    const target = images.find((image) => image.id === imageId)
-    if (target) {
-      activeThumbnailUrlsRef.current.delete(target.thumbnailUrl)
-      revokeThumbnail(target)
-    }
-
-    const nextImages = images.filter((image) => image.id !== imageId)
-    setImages(nextImages)
-
-    if (imageId === currentImageId) {
-      setCurrentImageId(nextImages[0]?.id ?? null)
-    }
-
-    if (nextImages.length === 0) {
-      setOutputDir(null)
-      setShowExportResults(false)
-    }
-  }
-
-  async function clearImages() {
-    if (images.length === 0 || exportState.status === 'running') {
-      return
-    }
-
-    const confirmed = IS_TAURI
-      ? await ask('将清空当前图片列表和导出状态，是否继续？', {
-          title: '清空工作台',
-          kind: 'warning',
-        })
-      : true
-
-    if (!confirmed) {
-      return
-    }
-
-    for (const image of images) {
-      activeThumbnailUrlsRef.current.delete(image.thumbnailUrl)
-      revokeThumbnail(image)
-    }
-    decodedImageCacheRef.current.clear()
-
-    startTransition(() => {
-      setImages([])
-      setCurrentImageId(null)
-      setOutputDir(null)
-      setExportState({
-        status: 'idle',
-        current: 0,
-        total: 0,
-        results: [],
-      })
-      setShowExportResults(false)
-    })
-
-    setNotice({
-      kind: 'info',
-      text: '已清空当前图片列表。',
-    })
-  }
-
-  async function handleExport() {
-    if (images.length === 0) {
-      setNotice({
-        kind: 'error',
-        text: '请先选择至少一张图片。',
-      })
-      return
-    }
-
-    if (!settings.text.trim()) {
-      setNotice({
-        kind: 'error',
-        text: '请输入水印文字。',
-      })
-      return
-    }
-
-    if (IS_TAURI && !outputDir) {
-      setNotice({
-        kind: 'error',
-        text: '请先选择输出文件夹。',
-      })
-      return
-    }
-
-    setShowExportResults(false)
-    setExportState({
-      status: 'running',
-      current: 0,
-      total: images.length,
-      results: [],
-    })
-    setNotice({
-      kind: 'info',
-      text: IS_TAURI ? '正在导出图片...' : '正在生成下载文件...',
-    })
-
-    const reservedNames = new Set<string>()
-    const results: ExportResult[] = []
-
-    for (const [index, image] of images.entries()) {
-      setExportState((previous) => ({
-        ...previous,
-        current: index + 1,
-      }))
+      isImportingRef.current = true
+      setIsImporting(true)
+      setNotice(null)
 
       try {
-        let previewImage = decodedImageCacheRef.current.get(image.id)
-
-        if (!previewImage) {
-          previewImage = await loadSelectedImage(image)
-          decodedImageCacheRef.current.set(image.id, previewImage)
-        }
-
-        const blob = await renderWatermarkedBlob(
-          previewImage,
-          image.mimeType,
-          settings,
+        const settled = await runWithConcurrency(
+          candidates,
+          IMPORT_CONCURRENCY,
+          (entry) => createImageFromFile(entry.file, entry.index, sourcePrefix),
         )
 
-        if (IS_TAURI && outputDir) {
-          const bytes = new Uint8Array(await blob.arrayBuffer())
-          const output = await saveExportedImage(outputDir, image.name, bytes)
-          results.push({
-            imageName: image.name,
-            status: 'success',
-            detail: output.fileName,
+        if (!mountedRef.current) {
+          for (const result of settled) {
+            if (result.status === 'fulfilled') {
+              URL.revokeObjectURL(result.value.thumbnailUrl)
+            }
+          }
+          return
+        }
+
+        const latestList = imagesRef.current
+        const knownKeys = new Set(latestList.map((item) => item.sourceKey))
+        const availableSlots = Math.max(0, MAX_BATCH_IMAGES - latestList.length)
+        const accepted: SelectedImage[] = []
+
+        for (const result of settled) {
+          if (result.status === 'rejected') {
+            warnings.push(getErrorMessage(result.reason))
+            continue
+          }
+
+          const item = result.value
+
+          if (accepted.length >= availableSlots) {
+            URL.revokeObjectURL(item.thumbnailUrl)
+            warnings.push(`已达到 ${MAX_BATCH_IMAGES} 张上限，其余图片已跳过。`)
+            continue
+          }
+
+          if (knownKeys.has(item.sourceKey)) {
+            URL.revokeObjectURL(item.thumbnailUrl)
+            warnings.push(`已跳过重复图片：${item.name}`)
+            continue
+          }
+
+          knownKeys.add(item.sourceKey)
+          activeThumbnailUrlsRef.current.add(item.thumbnailUrl)
+          accepted.push(item)
+        }
+
+        if (accepted.length > 0) {
+          setImagesSync([...latestList, ...accepted])
+          if (!currentImageIdRef.current) {
+            setCurrentImageIdSync(accepted[0].id)
+          }
+        }
+
+        if (accepted.length === 0) {
+          setNotice({
+            kind: 'error',
+            text: warnings[0] ?? '未导入任何图片。',
           })
-        } else {
-          const fileName = buildExportFileName(image.name, reservedNames)
-          downloadBlob(blob, fileName)
-          results.push({
-            imageName: image.name,
-            status: 'success',
-            detail: fileName,
+        } else if (warnings.length > 0) {
+          setNotice({
+            kind: 'info',
+            text: `已导入 ${accepted.length} 张，${warnings[0]}`,
           })
         }
       } catch (error) {
-        results.push({
-          imageName: image.name,
-          status: 'error',
-          detail: getErrorMessage(error),
-        })
+        if (mountedRef.current) {
+          setNotice({
+            kind: 'error',
+            text: getErrorMessage(error),
+          })
+        }
+      } finally {
+        isImportingRef.current = false
+        if (mountedRef.current) {
+          setIsImporting(false)
+        }
+      }
+    },
+    [setCurrentImageIdSync, setImagesSync],
+  )
+
+  useEffect(() => {
+    function handlePaste(event: ClipboardEvent) {
+      if (isEditableElement(event.target)) {
+        return
       }
 
-      setExportState((previous) => ({
-        ...previous,
-        results: [...results],
-      }))
+      if (isImportingRef.current || isExportingRef.current) {
+        return
+      }
+
+      const items = Array.from(event.clipboardData?.items ?? [])
+      const imageFiles = items
+        .filter((item) => item.kind === 'file' && item.type.startsWith('image/'))
+        .map((item) => item.getAsFile())
+        .filter((file): file is File => file !== null)
+
+      if (imageFiles.length === 0) {
+        return
+      }
+
+      event.preventDefault()
+      void importFiles(imageFiles, 'paste')
     }
 
-    setExportState({
-      status: 'done',
-      current: images.length,
-      total: images.length,
-      results,
-    })
-    setShowExportResults(results.length > 0)
+    window.addEventListener('paste', handlePaste)
+    return () => window.removeEventListener('paste', handlePaste)
+  }, [importFiles])
 
-    const successful = results.filter((result) => result.status === 'success').length
-    const failed = results.length - successful
-
-    setNotice({
-      kind: failed === 0 ? 'success' : 'info',
-      text:
-        failed === 0
-          ? `已完成导出，共 ${successful} 张。`
-          : `导出完成：成功 ${successful} 张，失败 ${failed} 张。`,
-    })
-
-    if (IS_TAURI) {
-      await message(
-        failed === 0
-          ? `成功导出 ${successful} 张图片。`
-          : `成功 ${successful} 张，失败 ${failed} 张。请查看导出记录。`,
-        {
-          title: '导出完成',
-          kind: failed === 0 ? 'info' : 'warning',
-        },
-      )
+  useEffect(() => {
+    const canvasNode = canvasRef.current
+    if (!canvasNode || !currentImage) {
+      return
     }
+
+    let cancelled = false
+    let rafId = 0
+
+    function clearCanvas() {
+      if (!canvasNode) {
+        return
+      }
+      const ctx = canvasNode.getContext('2d')
+      ctx?.clearRect(0, 0, canvasNode.width, canvasNode.height)
+    }
+
+    async function renderPreview() {
+      if (!currentImage || !canvasNode) {
+        return
+      }
+
+      const cache = decodedImageCacheRef.current
+      if (!cache) {
+        return
+      }
+
+      try {
+        let decoded = cache.get(currentImage.id)
+
+        if (!decoded) {
+          const freshDecoded = await decodeImageFile(currentImage.file)
+          if (cancelled || !mountedRef.current) {
+            freshDecoded.close()
+            return
+          }
+          cache.set(currentImage.id, freshDecoded)
+          decoded = freshDecoded
+        }
+
+        if (cancelled) {
+          return
+        }
+
+        const dpr = Math.min(window.devicePixelRatio || 1, PREVIEW_MAX_DPR)
+        const fitted = fitImageIntoBox(
+          decoded.width,
+          decoded.height,
+          PREVIEW_MAX_WIDTH * dpr,
+          PREVIEW_MAX_HEIGHT * dpr,
+        )
+
+        if (canvasNode.width !== fitted.width) {
+          canvasNode.width = fitted.width
+        }
+        if (canvasNode.height !== fitted.height) {
+          canvasNode.height = fitted.height
+        }
+
+        const context = canvasNode.getContext('2d')
+        if (!context) {
+          throw new Error('无法获取 Canvas 绘图上下文')
+        }
+
+        drawWatermarkedFrame(
+          context,
+          decoded.source,
+          fitted.width,
+          fitted.height,
+          previewSettings,
+          fitted.scale,
+        )
+        setPreviewError(null)
+      } catch (error) {
+        if (!cancelled) {
+          clearCanvas()
+          setPreviewError(getErrorMessage(error))
+        }
+      }
+    }
+
+    rafId = window.requestAnimationFrame(() => {
+      void renderPreview()
+    })
+
+    return () => {
+      cancelled = true
+      window.cancelAnimationFrame(rafId)
+    }
+  }, [currentImage, previewSettings, previewRetryToken])
+
+  const openFilePicker = useCallback(() => {
+    if (isImportingRef.current || isExportingRef.current) {
+      return
+    }
+    fileInputRef.current?.click()
+  }, [])
+
+  function handleFileInputChange(event: ChangeEvent<HTMLInputElement>) {
+    const files = Array.from(event.target.files ?? [])
+    event.target.value = ''
+    void importFiles(files)
+  }
+
+  function handleDragEnter(event: DragEvent<HTMLDivElement>) {
+    event.preventDefault()
+    if (isImportingRef.current || isExportingRef.current) {
+      return
+    }
+    if (!event.dataTransfer.types.includes('Files')) {
+      return
+    }
+    dragDepthRef.current += 1
+    setIsDragging(true)
+  }
+
+  function handleDragOver(event: DragEvent<HTMLDivElement>) {
+    event.preventDefault()
+    event.dataTransfer.dropEffect =
+      isImportingRef.current || isExportingRef.current ? 'none' : 'copy'
+  }
+
+  function handleDragLeave(event: DragEvent<HTMLDivElement>) {
+    event.preventDefault()
+    if (dragDepthRef.current === 0) {
+      return
+    }
+    dragDepthRef.current = Math.max(0, dragDepthRef.current - 1)
+    if (dragDepthRef.current === 0) {
+      setIsDragging(false)
+    }
+  }
+
+  function handleDrop(event: DragEvent<HTMLDivElement>) {
+    event.preventDefault()
+    dragDepthRef.current = 0
+    setIsDragging(false)
+
+    if (isImportingRef.current || isExportingRef.current) {
+      return
+    }
+
+    const files = Array.from(event.dataTransfer.files)
+    void importFiles(files)
+  }
+
+  const handleSelectImage = useCallback(
+    (imageId: string) => {
+      setPreviewError(null)
+      setCurrentImageIdSync(imageId)
+    },
+    [setCurrentImageIdSync],
+  )
+
+  const handleRemoveImage = useCallback(
+    (imageId: string) => {
+      if (isImportingRef.current || isExportingRef.current) {
+        return
+      }
+
+      decodedImageCacheRef.current?.delete(imageId)
+      const currentList = imagesRef.current
+      const target = currentList.find((item) => item.id === imageId)
+      if (target) {
+        activeThumbnailUrlsRef.current.delete(target.thumbnailUrl)
+        URL.revokeObjectURL(target.thumbnailUrl)
+      }
+
+      const nextImages = currentList.filter((item) => item.id !== imageId)
+      setImagesSync(nextImages)
+
+      if (imageId === currentImageIdRef.current) {
+        setPreviewError(null)
+        setCurrentImageIdSync(nextImages[0]?.id ?? null)
+      }
+    },
+    [setCurrentImageIdSync, setImagesSync],
+  )
+
+  function clearImages() {
+    if (
+      imagesRef.current.length === 0 ||
+      isImportingRef.current ||
+      isExportingRef.current
+    ) {
+      return
+    }
+
+    for (const item of imagesRef.current) {
+      activeThumbnailUrlsRef.current.delete(item.thumbnailUrl)
+      URL.revokeObjectURL(item.thumbnailUrl)
+    }
+    decodedImageCacheRef.current?.clear()
+
+    setImagesSync([])
+    setCurrentImageIdSync(null)
+    setPreviewError(null)
+    setNotice(null)
   }
 
   function updateSetting<Key extends keyof WatermarkSettings>(
     key: Key,
     value: WatermarkSettings[Key],
   ) {
+    if (isExportingRef.current) {
+      return
+    }
     setSettings((previous) => ({
       ...previous,
       [key]: value,
     }))
   }
 
-  const hasImages = images.length > 0
-  const hasWatermarkText = settings.text.trim().length > 0
-  const outputReady = IS_TAURI ? Boolean(outputDir) : true
-  const exportReady = hasImages && hasWatermarkText && outputReady
-
-  const exportButtonLabel =
-    exportState.status === 'running'
-      ? `处理中 ${exportState.current}/${exportState.total}`
-      : IS_TAURI
-        ? '开始导出'
-        : '下载结果'
-
-  const outputStatusTitle = IS_TAURI
-    ? outputDir
-      ? '输出目录已就绪'
-      : '等待选择输出目录'
-    : '浏览器下载模式'
-
-  const outputStatusDetail = IS_TAURI
-    ? outputDir ?? '导出到新的文件夹，不覆盖原图。'
-    : '处理完成后会直接下载结果文件。'
-
-  let batchStatusText = '先导入图片'
-
-  if (exportState.status === 'running') {
-    batchStatusText = `正在处理 ${exportState.current}/${exportState.total}`
-  } else if (exportState.status === 'done') {
-    batchStatusText =
-      failureCount === 0
-        ? `已完成，${successCount} 张成功`
-        : `已完成，${successCount} 成功 / ${failureCount} 失败`
-  } else if (!hasImages) {
-    batchStatusText = '先导入图片'
-  } else if (!hasWatermarkText) {
-    batchStatusText = '输入水印文字后即可导出'
-  } else if (!outputReady) {
-    batchStatusText = '选择输出目录后即可导出'
-  } else {
-    batchStatusText = '已就绪，可开始导出'
+  function handleCancelExport() {
+    exportCancelRef.current = true
   }
 
+  async function handleExport() {
+    if (isImportingRef.current || isExportingRef.current) {
+      return
+    }
+
+    const exportImages = [...imagesRef.current]
+    if (exportImages.length === 0) {
+      setNotice({ kind: 'error', text: '请先添加图片。' })
+      return
+    }
+
+    if (!settings.text.trim()) {
+      setNotice({ kind: 'error', text: '请输入水印文字。' })
+      return
+    }
+
+    const exportSettings = { ...settings }
+    const cache = decodedImageCacheRef.current
+    exportCancelRef.current = false
+    isExportingRef.current = true
+    setNotice(null)
+    setExportProgress({ running: true, current: 0, total: exportImages.length })
+
+    const reservedNames = new Set<string>()
+    let succeeded = 0
+    let failed = 0
+    let cancelledCount = 0
+    let firstError = ''
+
+    try {
+      for (const [index, item] of exportImages.entries()) {
+        if (exportCancelRef.current || !mountedRef.current) {
+          cancelledCount = exportImages.length - index
+          break
+        }
+
+        setExportProgress({
+          running: true,
+          current: index + 1,
+          total: exportImages.length,
+        })
+
+        try {
+          let decoded = cache?.get(item.id)
+
+          if (!decoded) {
+            const freshDecoded = await decodeImageFile(item.file)
+            if (exportCancelRef.current || !mountedRef.current) {
+              freshDecoded.close()
+              cancelledCount = exportImages.length - index
+              break
+            }
+            cache?.set(item.id, freshDecoded)
+            decoded = freshDecoded
+          }
+
+          const blob = await renderWatermarkedBlob(
+            decoded.source,
+            decoded.width,
+            decoded.height,
+            item.mimeType,
+            exportSettings,
+          )
+          const fileName = buildExportFileName(item.name, reservedNames)
+          downloadBlob(blob, fileName)
+          succeeded += 1
+
+          if (exportImages.length > 1 && index < exportImages.length - 1) {
+            await delay(DOWNLOAD_GAP_MS)
+          }
+        } catch (error) {
+          failed += 1
+          if (!firstError) {
+            firstError = getErrorMessage(error)
+          }
+        }
+      }
+    } finally {
+      isExportingRef.current = false
+      exportCancelRef.current = false
+      if (mountedRef.current) {
+        setExportProgress({ running: false, current: 0, total: 0 })
+      }
+    }
+
+    if (!mountedRef.current) {
+      return
+    }
+
+    if (cancelledCount > 0) {
+      setNotice({
+        kind: 'info',
+        text: `已取消导出：已触发下载 ${succeeded} 张，未处理 ${cancelledCount} 张${failed > 0 ? `，失败 ${failed} 张` : ''}。`,
+      })
+    } else if (failed === 0) {
+      setNotice({
+        kind: 'success',
+        text:
+          succeeded === 1
+            ? '已触发加水印图片下载。'
+            : `已触发 ${succeeded} 张图片的下载，如被浏览器拦截请允许多个文件下载。`,
+      })
+    } else {
+      setNotice({
+        kind: 'error',
+        text: `成功 ${succeeded} 张，失败 ${failed} 张${firstError ? `：${firstError}` : ''}`,
+      })
+    }
+  }
+
+  const canExport =
+    images.length > 0 && settings.text.trim().length > 0 && !isBusy
+  const exportLabel = exportProgress.running
+    ? `处理中 ${exportProgress.current}/${exportProgress.total}`
+    : images.length > 1
+      ? `下载全部 (${images.length})`
+      : '下载图片'
+
   return (
-    <div className="app-shell">
+    <div
+      className={`app ${isDragging ? 'app-dragging' : ''}`}
+      onDragEnter={handleDragEnter}
+      onDragOver={handleDragOver}
+      onDragLeave={handleDragLeave}
+      onDrop={handleDrop}
+    >
       <input
         ref={fileInputRef}
         className="visually-hidden"
         type="file"
-        accept=".png,.jpg,.jpeg"
+        accept=".png,.jpg,.jpeg,image/png,image/jpeg"
         multiple
-        onChange={(event) => void handleBrowserFileChange(event)}
+        onChange={handleFileInputChange}
       />
 
-      <main className="workspace-shell">
-        <WorkspaceHeader
-          imagesCount={images.length}
-          notice={notice}
-          isImporting={isImporting}
-          exportRunning={exportState.status === 'running'}
-          onImport={() => void handlePickImages()}
-          onClear={() => void clearImages()}
-        />
-
-        <section className="workspace-layout">
-          <PreviewWorkspace
-            canvasRef={canvasRef}
-            currentImage={currentImage}
-            currentImageIndex={currentImageIndex}
-            images={images}
-            previewError={previewError}
-            settings={settings}
-            onImport={() => void handlePickImages()}
-            onRemoveImage={removeImage}
-            onSelectImage={setCurrentImageId}
+      <header className="topbar">
+        <div className="brand">
+          <img
+            className="brand-icon"
+            src="/favicon.svg"
+            alt=""
+            width={28}
+            height={28}
           />
+          <div className="brand-copy">
+            <h1>Watermarker</h1>
+            <span>纯本地处理 · 图片不会上传</span>
+          </div>
+        </div>
 
-          <InspectorPanel
-            settings={settings}
-            exportButtonLabel={exportButtonLabel}
-            exportReady={exportReady}
-            exportRunning={exportState.status === 'running'}
-            exportState={exportState}
-            isTauri={IS_TAURI}
-            outputDir={outputDir}
-            outputStatusTitle={outputStatusTitle}
-            outputStatusDetail={outputStatusDetail}
-            batchStatusText={batchStatusText}
-            showExportResults={showExportResults}
-            onExport={handleExport}
-            onPickOutputDir={handlePickOutputDir}
-            onToggleExportResults={() =>
-              setShowExportResults((previous) => !previous)
-            }
-            updateSetting={updateSetting}
-          />
+        <div className="topbar-actions">
+          <button
+            className="btn btn-secondary"
+            type="button"
+            onClick={openFilePicker}
+            disabled={isBusy}
+          >
+            {isImporting ? '载入中…' : images.length > 0 ? '添加图片' : '选择图片'}
+          </button>
+          {images.length > 0 ? (
+            <button
+              className="btn btn-ghost"
+              type="button"
+              onClick={clearImages}
+              disabled={isBusy}
+            >
+              清空
+            </button>
+          ) : null}
+        </div>
+      </header>
+
+      {notice ? (
+        <div
+          className={`notice notice-${notice.kind}`}
+          role={notice.kind === 'error' ? 'alert' : 'status'}
+          aria-live={notice.kind === 'error' ? 'assertive' : 'polite'}
+        >
+          <span>{notice.text}</span>
+          <button
+            className="notice-close"
+            type="button"
+            onClick={() => setNotice(null)}
+            aria-label="关闭提示"
+          >
+            ×
+          </button>
+        </div>
+      ) : null}
+
+      <main className="layout">
+        <section className="preview-pane" aria-label="图片预览">
+          {currentImage ? (
+            <>
+              <div className="preview-bar">
+                <span className="preview-name" title={currentImage.name}>
+                  {currentImage.name}
+                </span>
+                <span className="preview-meta">
+                  {currentImageIndex}/{images.length} · {currentImage.width} ×{' '}
+                  {currentImage.height} · {toDisplayFormat(currentImage.mimeType)}{' '}
+                  · {formatFileSize(currentImage.sizeBytes)}
+                </span>
+              </div>
+
+              <div className="preview-stage">
+                <canvas
+                  ref={canvasRef}
+                  className="preview-canvas"
+                  role="img"
+                  aria-label={`${currentImage.name} 的水印预览`}
+                />
+                {previewError ? (
+                  <div className="preview-error-overlay" role="alert">
+                    <p>预览失败：{previewError}</p>
+                    <button
+                      className="btn btn-secondary"
+                      type="button"
+                      onClick={() => {
+                        decodedImageCacheRef.current?.delete(currentImage.id)
+                        setPreviewError(null)
+                        setPreviewRetryToken((value) => value + 1)
+                      }}
+                    >
+                      重试
+                    </button>
+                  </div>
+                ) : null}
+                {isDragging ? (
+                  <div className="drop-overlay">松开以添加更多图片</div>
+                ) : null}
+              </div>
+
+              <ThumbnailStrip
+                images={images}
+                currentImageId={currentImage.id}
+                disabled={isBusy}
+                onSelect={handleSelectImage}
+                onRemove={handleRemoveImage}
+                onAdd={openFilePicker}
+              />
+            </>
+          ) : (
+            <button
+              className={`dropzone ${isDragging ? 'dropzone-active' : ''}`}
+              type="button"
+              onClick={openFilePicker}
+              disabled={isBusy}
+            >
+              <span className="dropzone-icon" aria-hidden="true">
+                <svg
+                  width="28"
+                  height="28"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.75"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                >
+                  <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+                  <polyline points="17 8 12 3 7 8" />
+                  <line x1="12" y1="3" x2="12" y2="15" />
+                </svg>
+              </span>
+              <strong>{isDragging ? '松开即可导入' : '点击或拖拽图片到这里'}</strong>
+              <span>支持 PNG、JPG、JPEG · 可多选 · 支持 Ctrl+V 粘贴截图</span>
+            </button>
+          )}
         </section>
+
+        <aside className="controls-pane" aria-label="水印设置">
+          <fieldset className="controls-fieldset" disabled={exportProgress.running}>
+            <div className="field">
+              <label className="field-label" htmlFor="watermark-text">
+                文字
+              </label>
+              <input
+                id="watermark-text"
+                className="text-input"
+                type="text"
+                value={settings.text}
+                maxLength={60}
+                placeholder="例如：内部资料"
+                onChange={(event) => updateSetting('text', event.target.value)}
+              />
+            </div>
+
+            <div className="field">
+              <div className="field-head">
+                <label className="field-label" htmlFor="watermark-size">
+                  字号
+                </label>
+                <span className="field-value">{settings.fontSize} px</span>
+              </div>
+              <input
+                id="watermark-size"
+                className="range-input"
+                type="range"
+                min="24"
+                max="180"
+                step="2"
+                value={settings.fontSize}
+                onChange={(event) =>
+                  updateSetting('fontSize', Number(event.target.value))
+                }
+              />
+            </div>
+
+            <div className="field">
+              <div className="field-head">
+                <label className="field-label" htmlFor="watermark-opacity">
+                  透明
+                </label>
+                <span className="field-value">
+                  {Math.round(settings.opacity * 100)}%
+                </span>
+              </div>
+              <input
+                id="watermark-opacity"
+                className="range-input"
+                type="range"
+                min="0.1"
+                max="1"
+                step="0.05"
+                value={settings.opacity}
+                onChange={(event) =>
+                  updateSetting('opacity', Number(event.target.value))
+                }
+              />
+            </div>
+
+            <div className="field">
+              <div className="field-head">
+                <label className="field-label" htmlFor="watermark-rotation">
+                  旋转
+                </label>
+                <span className="field-value">{settings.rotation}°</span>
+              </div>
+              <input
+                id="watermark-rotation"
+                className="range-input"
+                type="range"
+                min="-90"
+                max="90"
+                step="1"
+                value={settings.rotation}
+                onChange={(event) =>
+                  updateSetting('rotation', Number(event.target.value))
+                }
+              />
+            </div>
+
+            <div className="field">
+              <span className="field-label">颜色</span>
+              <div className="swatches" role="group" aria-label="常用颜色">
+                {WATERMARK_COLOR_PRESETS.map((color) => {
+                  const active =
+                    settings.color.toLowerCase() === color.toLowerCase()
+                  return (
+                    <button
+                      key={color}
+                      type="button"
+                      className={`swatch ${active ? 'swatch-active' : ''}`}
+                      style={{ backgroundColor: color }}
+                      aria-label={`选择颜色 ${color}`}
+                      aria-pressed={active}
+                      onClick={() => updateSetting('color', color)}
+                    />
+                  )
+                })}
+              </div>
+              <label className="color-picker-row">
+                <input
+                  className="color-input"
+                  type="color"
+                  value={settings.color}
+                  onChange={(event) => updateSetting('color', event.target.value)}
+                  aria-label="自定义颜色"
+                />
+                <span>{settings.color.toUpperCase()}</span>
+              </label>
+            </div>
+          </fieldset>
+
+          <div className="controls-footer">
+            <button
+              className="btn btn-primary btn-block"
+              type="button"
+              onClick={() => void handleExport()}
+              disabled={!canExport}
+            >
+              {exportLabel}
+            </button>
+            {exportProgress.running ? (
+              <button
+                className="btn btn-secondary btn-block"
+                type="button"
+                onClick={handleCancelExport}
+              >
+                取消导出
+              </button>
+            ) : null}
+            <p className="controls-hint">
+              {images.length > 1
+                ? '平铺密度自动适配，导出时将逐张触发下载，并清除 EXIF / ICC 元数据。'
+                : '平铺密度自动适配，保留原图分辨率与格式，导出时会清除 EXIF / ICC 元数据。'}
+            </p>
+          </div>
+        </aside>
       </main>
     </div>
   )

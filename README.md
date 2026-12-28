@@ -1,94 +1,36 @@
 # Watermarker
 
-Watermarker is a Windows desktop app for adding tiled text watermarks to `PNG`, `JPG`, and `JPEG` images. It provides live preview, batch export, and packaged Windows installers built with Tauri.
+纯前端图片平铺水印工具，所有渲染与导出均在浏览器本地 Canvas 2D 完成，图片不会上传到任何服务器。可直接部署到 Cloudflare Pages 等静态托管平台。
 
-Current version: **0.1.3**
+## 功能
 
-## Features
+- 支持点击选择、拖拽上传和 `Ctrl+V` 粘贴图片（`PNG` / `JPG` / `JPEG`）。
+- 实时预览平铺文字水印，支持调整文字、字号、透明度、旋转角度和颜色。
+- 平铺密度根据画布尺寸自动适配，导出时保留原图分辨率与格式。
+- 零额外运行时依赖，单张直接下载，多张逐个触发浏览器下载并自动避开重名。
 
-- Select one or more images and preview the current watermark effect.
-- Apply tiled text watermarks with adjustable text, size, opacity, color, and angle.
-- Export processed images to a new folder without overwriting originals.
-- Package the app as a Windows installer that can be launched from the Start menu after installation.
-- Ship a portable folder/zip that runs without installation.
+## 本地开发
 
-## Development
-
-Install dependencies:
-
-```powershell
+```bash
 pnpm install
+pnpm dev
 ```
 
-Run the desktop app in development mode:
+## 常用检查
 
-```powershell
-pnpm tauri dev
-```
-
-Run checks:
-
-```powershell
+```bash
 pnpm lint
 pnpm test
 pnpm build
+pnpm preview
 ```
 
-## Build A Windows App
+## 部署到 Cloudflare Pages
 
-Create Windows installers:
+连接仓库后使用以下构建配置：
 
-```powershell
-pnpm build:win
-```
+- **Framework preset**：`Vite`
+- **Build command**：`pnpm build`
+- **Build output directory**：`dist`
 
-> If the shell injects `CI=1` and `tauri build` rejects it, clear `CI` first, for example:
->
-> ```powershell
-> $env:CI=$null; pnpm tauri build
-> ```
-
-Tauri will generate Windows bundle artifacts under:
-
-```text
-src-tauri\target\release\bundle\
-```
-
-This project is configured to build:
-
-- `NSIS` installer
-- `MSI` installer
-
-### Current 0.1.3 artifacts
-
-| Package | Path |
-|---|---|
-| Main executable | `src-tauri\target\release\watermarker.exe` |
-| NSIS installer | `src-tauri\target\release\bundle\nsis\Watermarker_0.1.3_x64-setup.exe` |
-| MSI installer | `src-tauri\target\release\bundle\msi\Watermarker_0.1.3_x64_en-US.msi` |
-| Portable folder | `portable\Watermarker-0.1.3-portable\` |
-| Portable zip | `portable\Watermarker-0.1.3-portable.zip` |
-
-After installing on Windows 11, the app can be launched by double-clicking the desktop shortcut if created during install, or by opening `Start` and searching for `Watermarker`.
-
-### Portable package
-
-After a release build, refresh the portable package:
-
-```powershell
-New-Item -ItemType Directory -Force portable\Watermarker-0.1.3-portable | Out-Null
-Copy-Item src-tauri\target\release\watermarker.exe portable\Watermarker-0.1.3-portable\watermarker.exe -Force
-Copy-Item portable\Watermarker-0.1.2-portable\README.txt portable\Watermarker-0.1.3-portable\README.txt -Force
-# or keep the existing README.txt in the portable folder
-tar -a -c -f portable\Watermarker-0.1.3-portable.zip -C portable\Watermarker-0.1.3-portable .
-```
-
-Run the portable app by opening `portable\Watermarker-0.1.3-portable\watermarker.exe`.
-
-## Notes
-
-- The app is currently unsigned, so Windows SmartScreen may show a warning before installation.
-- The default application identifier is `com.liuhch.watermarker`.
-- If you change the app name or identifier later, Windows may treat it as a different installed application.
-- Portable builds still require Microsoft Edge WebView2 Runtime on the target machine.
-- User-selected export folders are written through a Rust command (`save_exported_image`) rather than unrestricted frontend filesystem writes.
+`public/_headers` 已包含基础安全响应头，Cloudflare Pages 会自动生效。

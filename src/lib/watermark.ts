@@ -12,6 +12,7 @@ export interface WatermarkPattern {
   fontSize: number
   rotationRadians: number
   fillStyle: string
+  shadowBlur: number
   textWidth: number
   textHeight: number
   stepX: number
@@ -40,59 +41,91 @@ export const DEFAULT_WATERMARK_SETTINGS: WatermarkSettings = {
 }
 
 export const WATERMARK_COLOR_PRESETS = [
-  '#f8fafc',
-  '#ffffff',
-  '#e2e8f0',
-  '#fbbf24',
-  '#f87171',
-  '#34d399',
-  '#38bdf8',
   '#0f172a',
-] as const
-
-export const IMAGE_FILTERS = [
-  {
-    name: 'Images',
-    extensions: [...SUPPORTED_EXTENSIONS],
-  },
+  '#334155',
+  '#ffffff',
+  '#f8fafc',
+  '#dc2626',
+  '#d97706',
+  '#059669',
+  '#2563eb',
 ] as const
 
 export const MAX_BATCH_IMAGES = 100
 export const MAX_IMAGE_BYTES = 40 * 1024 * 1024
+export const MAX_BATCH_BYTES = 200 * 1024 * 1024
+export const MAX_IMAGE_PIXELS = 40_000_000
 export const THUMBNAIL_MAX_EDGE = 160
 
-
-const FONT_STACK =
-  '"Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif'
+const MAX_PATTERN_EDGE = 2048
+const MAX_BASE_FILENAME_LENGTH = 120
+const MAX_FALLBACK_DRAWS = 2500
+const WINDOWS_RESERVED_NAME = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])$/i
+const HEX_COLOR_PATTERN = /^#?([0-9a-f]{3}|[0-9a-f]{6})$/i
+const FONT_STACK = '"Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif'
 
 function clamp(value: number, min: number, max: number) {
   return Math.min(Math.max(value, min), max)
 }
 
-export function getFileExtension(fileName: string) {
-  const normalized = fileName.split(/[\\/]/).pop() ?? fileName
-  const dotIndex = normalized.lastIndexOf('.')
-  return dotIndex >= 0 ? normalized.slice(dotIndex + 1) : ''
+function toFiniteNumber(value: number, fallback: number) {
+  return Number.isFinite(value) ? value : fallback
+}
+
+function stripControlChars(value: string) {
+  let result = ''
+  for (let i = 0; i < value.length; i += 1) {
+    const code = value.charCodeAt(i)
+    if (code >= 32 && code !== 127) {
+      result += value[i]
+    }
+  }
+  return result
+}
+
+export function sanitizeFileNamePart(raw: string) {
+  const cleaned = stripControlChars(raw)
+    .replace(/[<>:"/\\|?*]+/g, '_')
+    .trim()
+    .replace(/^[.\s]+|[.\s]+$/g, '')
+
+  if (!cleaned) {
+    return 'image'
+  }
+
+  const truncated = cleaned.slice(0, MAX_BASE_FILENAME_LENGTH).replace(/[.\s]+$/g, '') || 'image'
+  return WINDOWS_RESERVED_NAME.test(truncated) ? `_${truncated}` : truncated
 }
 
 export function getFileName(filePath: string) {
   return filePath.split(/[\\/]/).pop() ?? filePath
 }
 
+export function getFileExtension(fileName: string) {
+  const normalized = getFileName(fileName)
+  const dotIndex = normalized.lastIndexOf('.')
+  if (dotIndex < 0) {
+    return ''
+  }
+  return normalized.slice(dotIndex + 1)
+}
+
 export function getBaseFileName(fileName: string) {
   const normalized = getFileName(fileName)
   const dotIndex = normalized.lastIndexOf('.')
-  return dotIndex >= 0 ? normalized.slice(0, dotIndex) : normalized
+  if (dotIndex <= 0) {
+    return dotIndex === 0 ? '' : normalized
+  }
+  return normalized.slice(0, dotIndex)
 }
 
 export function inferMimeType(fileName: string): SupportedMimeType {
   const extension = getFileExtension(fileName).toLowerCase()
+  return extension === 'png' ? 'image/png' : 'image/jpeg'
+}
 
-  if (extension === 'png') {
-    return 'image/png'
-  }
-
-  return 'image/jpeg'
+export function extensionForMimeType(mimeType: SupportedMimeType) {
+  return mimeType === 'image/png' ? 'png' : 'jpg'
 }
 
 export function isSupportedImage(fileName: string) {
@@ -102,92 +135,22 @@ export function isSupportedImage(fileName: string) {
   )
 }
 
-export function toDisplayFormat(fileName: string) {
-  const extension = getFileExtension(fileName).toLowerCase()
-
-  if (extension === 'jpg' || extension === 'jpeg') {
+export function toDisplayFormat(mimeOrName: SupportedMimeType | string) {
+  if (mimeOrName === 'image/png') {
+    return 'PNG'
+  }
+  if (mimeOrName === 'image/jpeg') {
     return 'JPG'
   }
 
+  const extension = getFileExtension(mimeOrName).toLowerCase()
+  if (extension === 'jpg' || extension === 'jpeg') {
+    return 'JPG'
+  }
   if (extension === 'png') {
     return 'PNG'
   }
-
   return extension.toUpperCase()
-}
-
-export function createObjectUrl(
-  bytes: Uint8Array,
-  mimeType: SupportedMimeType | string,
-) {
-  const copy = new Uint8Array(bytes.byteLength)
-  copy.set(bytes)
-  const blob = new Blob([copy.buffer], { type: mimeType })
-  return URL.createObjectURL(blob)
-}
-
-export function loadImage(src: string) {
-  return new Promise<HTMLImageElement>((resolve, reject) => {
-    const image = new Image()
-    image.onload = () => resolve(image)
-    image.onerror = () => reject(new Error('Unable to decode image'))
-    image.src = src
-  })
-}
-
-export async function loadImageFromBytes(
-  bytes: Uint8Array,
-  mimeType: SupportedMimeType | string,
-) {
-  const objectUrl = createObjectUrl(bytes, mimeType)
-
-  try {
-    return await loadImage(objectUrl)
-  } finally {
-    URL.revokeObjectURL(objectUrl)
-  }
-}
-
-export async function getImageDimensions(
-  bytes: Uint8Array,
-  mimeType: SupportedMimeType,
-) {
-  const image = await loadImageFromBytes(bytes, mimeType)
-
-  return {
-    width: image.naturalWidth,
-    height: image.naturalHeight,
-  }
-}
-
-export async function createThumbnailUrl(
-  image: CanvasImageSource,
-  sourceWidth: number,
-  sourceHeight: number,
-  maxEdge = THUMBNAIL_MAX_EDGE,
-) {
-  const fitted = fitImageIntoBox(sourceWidth, sourceHeight, maxEdge, maxEdge)
-  const canvas = document.createElement('canvas')
-  canvas.width = fitted.width
-  canvas.height = fitted.height
-
-  const context = canvas.getContext('2d')
-
-  if (!context) {
-    throw new Error('Canvas 2D context is unavailable')
-  }
-
-  context.drawImage(image, 0, 0, fitted.width, fitted.height)
-
-  const blob = await new Promise<Blob | null>((resolve) => {
-    canvas.toBlob(resolve, 'image/jpeg', 0.82)
-  })
-
-  if (!blob) {
-    throw new Error('Unable to encode thumbnail')
-  }
-
-  return URL.createObjectURL(blob)
 }
 
 export function fitImageIntoBox(
@@ -196,31 +159,62 @@ export function fitImageIntoBox(
   maxWidth: number,
   maxHeight: number,
 ): PreviewCanvasSize {
-  const scale = Math.min(maxWidth / width, maxHeight / height, 1)
+  const safeWidth = Math.max(1, toFiniteNumber(width, 1))
+  const safeHeight = Math.max(1, toFiniteNumber(height, 1))
+  const safeMaxWidth = Math.max(1, toFiniteNumber(maxWidth, 1))
+  const safeMaxHeight = Math.max(1, toFiniteNumber(maxHeight, 1))
+  const scale = Math.min(safeMaxWidth / safeWidth, safeMaxHeight / safeHeight, 1)
 
   return {
-    width: Math.max(1, Math.round(width * scale)),
-    height: Math.max(1, Math.round(height * scale)),
+    width: Math.max(1, Math.round(safeWidth * scale)),
+    height: Math.max(1, Math.round(safeHeight * scale)),
     scale,
   }
 }
 
 export function toRgba(hexColor: string, opacity: number) {
-  const normalized = hexColor.replace('#', '')
-  const safeOpacity = clamp(opacity, 0.05, 1)
-  const value =
-    normalized.length === 3
-      ? normalized
+  const trimmed = hexColor.trim()
+  const match = HEX_COLOR_PATTERN.exec(trimmed)
+  const rawHex = match ? match[1] : 'f8fafc'
+  const fullHex =
+    rawHex.length === 3
+      ? rawHex
           .split('')
           .map((part) => `${part}${part}`)
           .join('')
-      : normalized.padEnd(6, '0').slice(0, 6)
+      : rawHex
 
-  const red = Number.parseInt(value.slice(0, 2), 16)
-  const green = Number.parseInt(value.slice(2, 4), 16)
-  const blue = Number.parseInt(value.slice(4, 6), 16)
+  const red = Number.parseInt(fullHex.slice(0, 2), 16)
+  const green = Number.parseInt(fullHex.slice(2, 4), 16)
+  const blue = Number.parseInt(fullHex.slice(4, 6), 16)
+  const safeOpacity = clamp(
+    toFiniteNumber(opacity, DEFAULT_WATERMARK_SETTINGS.opacity),
+    0.05,
+    1,
+  )
 
   return `rgba(${red}, ${green}, ${blue}, ${safeOpacity})`
+}
+
+export function computeScaledFontSize(
+  baseFontSize: number,
+  canvasWidth: number,
+  canvasHeight: number,
+  scale = 1,
+) {
+  const safeBase = clamp(
+    toFiniteNumber(baseFontSize, DEFAULT_WATERMARK_SETTINGS.fontSize),
+    8,
+    512,
+  )
+  const safeScale = clamp(toFiniteNumber(scale, 1), 0.01, 10)
+  const maxDimension = Math.max(
+    1,
+    toFiniteNumber(canvasWidth, 1),
+    toFiniteNumber(canvasHeight, 1),
+  )
+
+  return clamp(safeBase * safeScale, 0.5, maxDimension)
 }
 
 export function buildWatermarkPattern(
@@ -231,13 +225,23 @@ export function buildWatermarkPattern(
   settings: WatermarkSettings,
   scale = 1,
 ): WatermarkPattern {
-  const fontSize = Math.round(
-    clamp(settings.fontSize * scale, 12, Math.max(canvasWidth, canvasHeight)),
+  const safeCanvasWidth = Math.max(1, toFiniteNumber(canvasWidth, 1))
+  const safeCanvasHeight = Math.max(1, toFiniteNumber(canvasHeight, 1))
+  const fontSize = computeScaledFontSize(
+    settings.fontSize,
+    safeCanvasWidth,
+    safeCanvasHeight,
+    scale,
   )
-  const rotationRadians = (settings.rotation * Math.PI) / 180
-  const safeTextWidth = Math.max(textWidth, fontSize * 1.6)
-  const safeTextHeight = Math.max(textHeight, fontSize * 0.9)
-  const diagonal = Math.hypot(canvasWidth, canvasHeight)
+  const safeRotation = clamp(
+    toFiniteNumber(settings.rotation, DEFAULT_WATERMARK_SETTINGS.rotation),
+    -180,
+    180,
+  )
+  const rotationRadians = (safeRotation * Math.PI) / 180
+  const safeTextWidth = Math.max(toFiniteNumber(textWidth, 0), fontSize * 1.6)
+  const safeTextHeight = Math.max(toFiniteNumber(textHeight, 0), fontSize * 0.9)
+  const diagonal = Math.hypot(safeCanvasWidth, safeCanvasHeight)
   const angleFactor = Math.abs(Math.sin(rotationRadians * 2))
   const horizontalGap = clamp(
     safeTextWidth * 0.2 + fontSize * 0.95,
@@ -249,8 +253,8 @@ export function buildWatermarkPattern(
     fontSize * 1.55,
     safeTextHeight * 2.8,
   )
-  const stepX = safeTextWidth + horizontalGap * (0.94 + angleFactor * 0.14)
-  const stepY = safeTextHeight + verticalGap * (1.08 - angleFactor * 0.12)
+  const stepX = Math.max(1, safeTextWidth + horizontalGap * (0.94 + angleFactor * 0.14))
+  const stepY = Math.max(1, safeTextHeight + verticalGap * (1.08 - angleFactor * 0.12))
   const padding = Math.max(safeTextWidth, safeTextHeight) * 2
   const span = diagonal + padding
   const startX = -span
@@ -262,6 +266,7 @@ export function buildWatermarkPattern(
     fontSize,
     rotationRadians,
     fillStyle: toRgba(settings.color, settings.opacity),
+    shadowBlur: fontSize * 0.08,
     textWidth: safeTextWidth,
     textHeight: safeTextHeight,
     stepX,
@@ -281,16 +286,91 @@ function measureTextBlock(
 ) {
   context.font = `700 ${fontSize}px ${FONT_STACK}`
   const metrics = context.measureText(text)
-  const width = metrics.width
-  const height = Math.max(
-    metrics.actualBoundingBoxAscent + metrics.actualBoundingBoxDescent,
-    fontSize,
-  )
+  const width = toFiniteNumber(metrics.width, 0)
+  const ascent = toFiniteNumber(metrics.actualBoundingBoxAscent, 0)
+  const descent = toFiniteNumber(metrics.actualBoundingBoxDescent, 0)
+  const height = Math.max(ascent + descent, fontSize)
 
-  return {
-    width,
-    height,
+  return { width, height }
+}
+
+function createTiledWatermarkCanvas(
+  text: string,
+  pattern: WatermarkPattern,
+): { canvas: HTMLCanvasElement; oversample: number } | null {
+  if (typeof document === 'undefined') {
+    return null
   }
+
+  const rawTileW = Math.max(1, pattern.stepX)
+  const rawTileH = Math.max(1, pattern.stepY * 2)
+  const maxRaw = Math.max(rawTileW, rawTileH)
+  const minRaw = Math.min(rawTileW, rawTileH)
+
+  // Oversample tiny preview tiles so glyphs stay crisp; cap huge tiles for safety.
+  let oversample = 1
+  if (minRaw < 48) {
+    oversample = clamp(48 / minRaw, 1, 3)
+  }
+  if (maxRaw * oversample > MAX_PATTERN_EDGE) {
+    oversample = Math.max(0.25, MAX_PATTERN_EDGE / maxRaw)
+  }
+
+  const tileWidth = Math.max(1, Math.round(rawTileW * oversample))
+  const tileHeight = Math.max(1, Math.round(rawTileH * oversample))
+  const effectiveScaleX = tileWidth / rawTileW
+  const effectiveScaleY = tileHeight / rawTileH
+  const effectiveScale = (effectiveScaleX + effectiveScaleY) / 2
+
+  const tileCanvas = document.createElement('canvas')
+  tileCanvas.width = tileWidth
+  tileCanvas.height = tileHeight
+
+  const tileContext = tileCanvas.getContext('2d')
+  if (!tileContext) {
+    return null
+  }
+
+  const fontSize = pattern.fontSize * effectiveScale
+  const shadowBlur = pattern.shadowBlur * effectiveScale
+  const shadowPad = Math.ceil(shadowBlur * 3) + 2
+  const halfTextW = (pattern.textWidth * effectiveScaleX) / 2 + shadowPad
+  const halfTextH = (pattern.textHeight * effectiveScaleY) / 2 + shadowPad
+
+  tileContext.textAlign = 'center'
+  tileContext.textBaseline = 'middle'
+  tileContext.font = `700 ${fontSize}px ${FONT_STACK}`
+  tileContext.fillStyle = pattern.fillStyle
+  tileContext.shadowColor = 'rgba(15, 23, 42, 0.22)'
+  tileContext.shadowBlur = shadowBlur
+
+  const anchors: Array<[number, number]> = [
+    [0, tileHeight * 0.25],
+    [tileWidth * 0.5, tileHeight * 0.75],
+  ]
+
+  const wrapX = clamp(Math.ceil(halfTextW / tileWidth), 1, 2)
+  const wrapY = clamp(Math.ceil(halfTextH / tileHeight), 1, 2)
+
+  // Wrap-around draws keep glyphs and shadow blur seamless across tile borders.
+  for (const [ax, ay] of anchors) {
+    for (let dy = -wrapY; dy <= wrapY; dy += 1) {
+      const y = ay + dy * tileHeight
+      if (y + halfTextH < 0 || y - halfTextH > tileHeight) {
+        continue
+      }
+
+      for (let dx = -wrapX; dx <= wrapX; dx += 1) {
+        const x = ax + dx * tileWidth
+        if (x + halfTextW < 0 || x - halfTextW > tileWidth) {
+          continue
+        }
+        tileContext.fillText(text, x, y)
+      }
+    }
+  }
+
+  return { canvas: tileCanvas, oversample: effectiveScale }
 }
 
 export function drawWatermark(
@@ -300,10 +380,17 @@ export function drawWatermark(
   canvasHeight: number,
   scale = 1,
 ) {
-  const scaledFontSize = Math.round(
-    clamp(settings.fontSize * scale, 12, Math.max(canvasWidth, canvasHeight)),
+  if (!settings.text.trim()) {
+    return
+  }
+
+  const fontSize = computeScaledFontSize(
+    settings.fontSize,
+    canvasWidth,
+    canvasHeight,
+    scale,
   )
-  const textMetrics = measureTextBlock(context, settings.text, scaledFontSize)
+  const textMetrics = measureTextBlock(context, settings.text, fontSize)
   const pattern = buildWatermarkPattern(
     canvasWidth,
     canvasHeight,
@@ -313,15 +400,52 @@ export function drawWatermark(
     scale,
   )
 
+  const diagonal = Math.hypot(canvasWidth, canvasHeight)
+  const halfSpan = diagonal / 2 + Math.max(pattern.stepX, pattern.stepY) * 2
+  const tile = createTiledWatermarkCanvas(settings.text, pattern)
+  const canvasPattern =
+    tile && typeof context.createPattern === 'function'
+      ? context.createPattern(tile.canvas, 'repeat')
+      : null
+
   context.save()
   context.translate(canvasWidth / 2, canvasHeight / 2)
   context.rotate(pattern.rotationRadians)
+
+  if (tile && canvasPattern) {
+    const invScale = 1 / tile.oversample
+    context.scale(invScale, invScale)
+    context.fillStyle = canvasPattern
+    context.fillRect(
+      -halfSpan * tile.oversample,
+      -halfSpan * tile.oversample,
+      halfSpan * 2 * tile.oversample,
+      halfSpan * 2 * tile.oversample,
+    )
+    context.restore()
+    tile.canvas.width = 0
+    tile.canvas.height = 0
+    return
+  }
+
+  if (tile) {
+    tile.canvas.width = 0
+    tile.canvas.height = 0
+  }
+
+  // Fallback for environments where createPattern is unavailable (e.g. mocks).
+  const totalDraws = pattern.rows * pattern.columns
+  if (totalDraws > MAX_FALLBACK_DRAWS) {
+    context.restore()
+    return
+  }
+
   context.textAlign = 'left'
   context.textBaseline = 'middle'
   context.font = `700 ${pattern.fontSize}px ${FONT_STACK}`
   context.fillStyle = pattern.fillStyle
   context.shadowColor = 'rgba(15, 23, 42, 0.22)'
-  context.shadowBlur = Math.max(3, pattern.fontSize * 0.08)
+  context.shadowBlur = pattern.shadowBlur
 
   for (let row = 0; row < pattern.rows; row += 1) {
     const y = pattern.startY + row * pattern.stepY
@@ -349,47 +473,111 @@ export function drawWatermarkedFrame(
   drawWatermark(context, settings, width, height, scale)
 }
 
+export async function createThumbnailUrl(
+  image: CanvasImageSource,
+  sourceWidth: number,
+  sourceHeight: number,
+  mimeType: SupportedMimeType = 'image/png',
+  maxEdge = THUMBNAIL_MAX_EDGE,
+) {
+  const fitted = fitImageIntoBox(sourceWidth, sourceHeight, maxEdge, maxEdge)
+  const canvas = document.createElement('canvas')
+  canvas.width = fitted.width
+  canvas.height = fitted.height
+
+  try {
+    const context = canvas.getContext('2d')
+    if (!context) {
+      throw new Error('无法获取 Canvas 绘图上下文')
+    }
+
+    context.imageSmoothingEnabled = true
+    context.imageSmoothingQuality = 'high'
+
+    if (mimeType === 'image/jpeg') {
+      context.fillStyle = '#ffffff'
+      context.fillRect(0, 0, fitted.width, fitted.height)
+    }
+
+    context.drawImage(image, 0, 0, fitted.width, fitted.height)
+
+    // Preserve alpha for PNG thumbnails so transparent areas never turn black.
+    const outputMime = mimeType === 'image/png' ? 'image/png' : 'image/jpeg'
+    const blob = await new Promise<Blob | null>((resolve) => {
+      canvas.toBlob(resolve, outputMime, outputMime === 'image/jpeg' ? 0.84 : undefined)
+    })
+
+    if (!blob) {
+      throw new Error('无法生成缩略图')
+    }
+
+    return URL.createObjectURL(blob)
+  } finally {
+    canvas.width = 0
+    canvas.height = 0
+  }
+}
+
 export async function renderWatermarkedBlob(
-  image: HTMLImageElement,
+  image: CanvasImageSource,
+  sourceWidth: number,
+  sourceHeight: number,
   mimeType: SupportedMimeType,
   settings: WatermarkSettings,
 ) {
+  if (sourceWidth <= 0 || sourceHeight <= 0) {
+    throw new Error('图片尺寸无效')
+  }
+
+  if (sourceWidth * sourceHeight > MAX_IMAGE_PIXELS) {
+    throw new Error(
+      `图片分辨率过高（${sourceWidth}×${sourceHeight}），超出浏览器安全导出上限（约 ${Math.round(MAX_IMAGE_PIXELS / 1_000_000)}MP）`,
+    )
+  }
+
   const canvas = document.createElement('canvas')
-  canvas.width = image.naturalWidth
-  canvas.height = image.naturalHeight
+  canvas.width = sourceWidth
+  canvas.height = sourceHeight
 
-  const context = canvas.getContext('2d')
+  try {
+    const context = canvas.getContext('2d')
+    if (!context) {
+      throw new Error('无法获取 Canvas 绘图上下文')
+    }
 
-  if (!context) {
-    throw new Error('Canvas 2D context is unavailable')
+    drawWatermarkedFrame(
+      context,
+      image,
+      sourceWidth,
+      sourceHeight,
+      settings,
+      1,
+    )
+
+    const blob = await new Promise<Blob | null>((resolve) => {
+      canvas.toBlob(resolve, mimeType, mimeType === 'image/jpeg' ? 0.92 : undefined)
+    })
+
+    if (!blob) {
+      throw new Error('导出失败：图片尺寸可能超出当前浏览器 Canvas 限制，请尝试缩小图片后重试。')
+    }
+
+    return blob
+  } finally {
+    canvas.width = 0
+    canvas.height = 0
   }
-
-  drawWatermarkedFrame(
-    context,
-    image,
-    image.naturalWidth,
-    image.naturalHeight,
-    settings,
-  )
-
-  const blob = await new Promise<Blob | null>((resolve) => {
-    canvas.toBlob(resolve, mimeType, mimeType === 'image/jpeg' ? 0.92 : undefined)
-  })
-
-  if (!blob) {
-    throw new Error('Unable to encode the watermarked image')
-  }
-
-  return blob
 }
 
 export function buildExportFileName(
   originalName: string,
   reservedNames: Set<string>,
 ) {
-  const base = getBaseFileName(originalName)
+  const rawBase = getBaseFileName(originalName)
+  const base = sanitizeFileNamePart(rawBase)
   const extension = getFileExtension(originalName)
-  const normalizedExtension = extension ? `.${extension}` : ''
+  const safeExtension = extension ? stripControlChars(extension).replace(/[<>:"/\\|?*]+/g, '') : ''
+  const normalizedExtension = safeExtension ? `.${safeExtension}` : ''
   let attempt = 0
 
   while (true) {
@@ -406,13 +594,6 @@ export function buildExportFileName(
 
     attempt += 1
   }
-}
-
-export function joinPath(directory: string, fileName: string) {
-  const separator = directory.includes('\\') ? '\\' : '/'
-  return directory.endsWith(separator)
-    ? `${directory}${fileName}`
-    : `${directory}${separator}${fileName}`
 }
 
 export function getErrorMessage(error: unknown) {

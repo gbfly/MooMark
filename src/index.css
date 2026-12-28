@@ -1,64 +1,58 @@
 :root {
-  --bg: #0a0f16;
-  --bg-elevated: #0d1420;
-  --panel-bg: #111926;
-  --panel-muted: #0e1622;
-  --surface-1: #0f1724;
-  --surface-2: #152033;
-  --border-base: #243246;
-  --border-strong: #334966;
-  --text-main: #eef3fb;
-  --text-dim: #a9b6c9;
-  --text-muted: #7d8ca3;
-  --accent: #3b82f6;
-  --accent-hover: #60a5fa;
-  --accent-pressed: #2563eb;
-  --accent-soft: rgba(59, 130, 246, 0.16);
-  --accent-text: #dbeafe;
-  --focus-ring: rgba(59, 130, 246, 0.28);
-  --ok: #34d399;
-  --error: #f87171;
-  --shadow-sm: 0 4px 14px rgba(0, 0, 0, 0.18);
-  --shadow-md: 0 16px 40px rgba(2, 8, 18, 0.28);
+  --bg: #f4f6f9;
+  --surface: #ffffff;
+  --surface-muted: #f8fafc;
+  --border: #e2e8f0;
+  --border-strong: #cbd5e1;
+  --text: #0f172a;
+  --text-secondary: #475569;
+  --text-muted: #64748b;
+  --accent: #2563eb;
+  --accent-hover: #1d4ed8;
+  --accent-soft: #eff6ff;
+  --ok-bg: #ecfdf5;
+  --ok-border: #a7f3d0;
+  --ok-text: #065f46;
+  --err-bg: #fef2f2;
+  --err-border: #fecaca;
+  --err-text: #991b1b;
+  --info-bg: #eff6ff;
+  --info-border: #bfdbfe;
+  --info-text: #1e40af;
   --radius-sm: 8px;
   --radius-md: 12px;
   --radius-lg: 16px;
+  --shadow-sm: 0 1px 2px rgba(15, 23, 42, 0.05);
+  --shadow-md: 0 8px 24px rgba(15, 23, 42, 0.06);
+  color-scheme: light;
   font-family:
-    'Segoe UI Variable', 'Segoe UI', 'PingFang SC', 'Microsoft YaHei',
-    sans-serif;
+    -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC',
+    'Hiragino Sans GB', 'Microsoft YaHei', sans-serif;
   line-height: 1.5;
   font-weight: 400;
-  color: var(--text-main);
-  font-synthesis: none;
-  text-rendering: optimizeLegibility;
+  color: var(--text);
+  background-color: var(--bg);
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
 }
 
-* {
+*,
+*::before,
+*::after {
   box-sizing: border-box;
 }
 
 html,
 body {
+  margin: 0;
   min-width: 320px;
   min-height: 100%;
-}
-
-body {
-  margin: 0;
-  overflow-x: hidden;
-  background:
-    radial-gradient(circle at 12% 10%, rgba(59, 130, 246, 0.08), transparent 28%),
-    radial-gradient(circle at 88% 0%, rgba(56, 189, 248, 0.05), transparent 22%),
-    linear-gradient(165deg, var(--bg) 0%, var(--bg-elevated) 100%);
-  color: var(--text-main);
+  background-color: var(--bg);
+  color: var(--text);
 }
 
 button,
-input,
-select,
-textarea {
+input {
   font: inherit;
 }
 
@@ -66,7 +60,16 @@ button {
   cursor: pointer;
 }
 
+button:disabled {
+  cursor: not-allowed;
+}
+
+button:focus-visible,
+input:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
 #root {
   min-height: 100vh;
-  padding: 0;
 }

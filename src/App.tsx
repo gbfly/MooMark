@@ -23,6 +23,10 @@ import {
   runWithConcurrency,
 } from './lib/files'
 import {
+  persistFontPrefs,
+  readFontPrefs,
+} from './lib/fontPrefs'
+import {
   DEFAULT_WATERMARK_TEXT,
   MESSAGES,
   formatWatermarkError,
@@ -38,6 +42,7 @@ import {
   MAX_IMAGE_BYTES,
   MAX_IMAGE_PIXELS,
   WATERMARK_COLOR_PRESETS,
+  WATERMARK_FONT_PRESETS,
   buildExportFileName,
   createThumbnailUrl,
   drawWatermarkedFrame,
@@ -45,7 +50,7 @@ import {
   renderWatermarkedBlob,
   toDisplayFormat,
 } from './lib/watermark'
-import type { WatermarkSettings } from './lib/watermark'
+import type { WatermarkFontId, WatermarkSettings } from './lib/watermark'
 import type { ExportProgress, NoticeState, SelectedImage } from './types'
 
 const PREVIEW_MAX_WIDTH = 1400
@@ -134,10 +139,15 @@ function App() {
   const [locale, setLocale] = useState<Locale>(() => readInitialLocale())
   const [images, setImages] = useState<SelectedImage[]>([])
   const [currentImageId, setCurrentImageId] = useState<string | null>(null)
-  const [settings, setSettings] = useState<WatermarkSettings>(() => ({
-    ...DEFAULT_WATERMARK_SETTINGS,
-    text: DEFAULT_WATERMARK_TEXT[readInitialLocale()],
-  }))
+  const [settings, setSettings] = useState<WatermarkSettings>(() => {
+    const initialLocale = readInitialLocale()
+    const initialFontPrefs = readFontPrefs()
+    return {
+      ...DEFAULT_WATERMARK_SETTINGS,
+      ...initialFontPrefs,
+      text: DEFAULT_WATERMARK_TEXT[initialLocale],
+    }
+  })
   const [notice, setNotice] = useState<NoticeState | null>(null)
   const [isImporting, setIsImporting] = useState(false)
   const [isDragging, setIsDragging] = useState(false)
@@ -184,6 +194,14 @@ function App() {
       descriptionMeta.setAttribute('content', t.meta.description)
     }
   }, [locale, t])
+
+  useEffect(() => {
+    persistFontPrefs({
+      fontPreset: settings.fontPreset,
+      fontBold: settings.fontBold,
+      fontItalic: settings.fontItalic,
+    })
+  }, [settings.fontPreset, settings.fontBold, settings.fontItalic])
 
   const handleLocaleChange = useCallback(
     (nextLocale: Locale) => {
@@ -989,6 +1007,60 @@ function App() {
                 placeholder={t.controls.textPlaceholder}
                 onChange={(event) => updateSetting('text', event.target.value)}
               />
+            </div>
+
+            <div className="field">
+              <label className="field-label" htmlFor="watermark-font">
+                {t.controls.fontLabel}
+              </label>
+              <select
+                id="watermark-font"
+                className="select-input"
+                value={settings.fontPreset}
+                onChange={(event) =>
+                  updateSetting(
+                    'fontPreset',
+                    event.target.value as WatermarkFontId,
+                  )
+                }
+              >
+                {WATERMARK_FONT_PRESETS.map((preset) => (
+                  <option
+                    key={preset.id}
+                    value={preset.id}
+                    style={{ fontFamily: preset.fontFamily }}
+                  >
+                    {t.controls.fontPresets[preset.id]}
+                  </option>
+                ))}
+              </select>
+              <div
+                className="font-style-row"
+                role="group"
+                aria-label={t.controls.fontStyleLabel}
+              >
+                <button
+                  type="button"
+                  className={`style-toggle ${settings.fontBold ? 'style-toggle-active' : ''}`}
+                  aria-pressed={settings.fontBold}
+                  onClick={() => updateSetting('fontBold', !settings.fontBold)}
+                >
+                  <strong aria-hidden="true">B</strong>
+                  <span>{t.controls.fontBold}</span>
+                </button>
+                <button
+                  type="button"
+                  className={`style-toggle ${settings.fontItalic ? 'style-toggle-active' : ''}`}
+                  aria-pressed={settings.fontItalic}
+                  onClick={() =>
+                    updateSetting('fontItalic', !settings.fontItalic)
+                  }
+                >
+                  <em aria-hidden="true">I</em>
+                  <span>{t.controls.fontItalic}</span>
+                </button>
+              </div>
+              <p className="field-note">{t.controls.fontHint}</p>
             </div>
 
             <div className="field">

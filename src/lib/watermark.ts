@@ -2,9 +2,31 @@ import { AppError } from './errors'
 
 export type SupportedMimeType = 'image/png' | 'image/jpeg'
 
+export type WatermarkFontId =
+  | 'heiti'
+  | 'songti'
+  | 'kaiti'
+  | 'fangsong'
+  | 'yuanti'
+  | 'lishu'
+  | 'arial'
+  | 'times'
+  | 'georgia'
+  | 'verdana'
+  | 'impact'
+  | 'mono'
+
+export interface WatermarkFontPreset {
+  id: WatermarkFontId
+  fontFamily: string
+}
+
 export interface WatermarkSettings {
   text: string
   fontSize: number
+  fontPreset: WatermarkFontId
+  fontBold: boolean
+  fontItalic: boolean
   color: string
   opacity: number
   rotation: number
@@ -34,9 +56,77 @@ export interface PreviewCanvasSize {
 
 export const SUPPORTED_EXTENSIONS = ['png', 'jpg', 'jpeg'] as const
 
+export const DEFAULT_FONT_PRESET: WatermarkFontId = 'heiti'
+
+export const WATERMARK_FONT_PRESETS: readonly WatermarkFontPreset[] = [
+  {
+    id: 'heiti',
+    fontFamily:
+      '"Segoe UI", "PingFang SC", "Microsoft YaHei", "Heiti SC", "SimHei", "Noto Sans CJK SC", sans-serif',
+  },
+  {
+    id: 'songti',
+    fontFamily:
+      'Georgia, "Songti SC", "STSong", "SimSun", "NSimSun", "Noto Serif CJK SC", serif',
+  },
+  {
+    id: 'kaiti',
+    fontFamily:
+      '"Kaiti SC", "STKaiti", "KaiTi", "KaiTi_GB2312", "AR PL UKai CN", "Noto Serif CJK SC", serif',
+  },
+  {
+    id: 'fangsong',
+    fontFamily:
+      '"STFangsong", "FangSong", "FangSong_GB2312", "Songti SC", "Noto Serif CJK SC", serif',
+  },
+  {
+    id: 'yuanti',
+    fontFamily:
+      '"Yuanti SC", "YouYuan", "STYuanti", "Hiragino Maru Gothic ProN", "PingFang SC", "Microsoft YaHei", sans-serif',
+  },
+  {
+    id: 'lishu',
+    fontFamily:
+      '"LiSu", "STLiti", "Baoli SC", "Songti SC", "Noto Serif CJK SC", serif',
+  },
+  {
+    id: 'arial',
+    fontFamily:
+      '"Helvetica Neue", Arial, "Liberation Sans", "PingFang SC", "Microsoft YaHei", sans-serif',
+  },
+  {
+    id: 'times',
+    fontFamily:
+      '"Times New Roman", Times, "Liberation Serif", "Songti SC", "SimSun", serif',
+  },
+  {
+    id: 'georgia',
+    fontFamily:
+      'Georgia, "Palatino Linotype", Palatino, "Liberation Serif", "Songti SC", "SimSun", serif',
+  },
+  {
+    id: 'verdana',
+    fontFamily:
+      'Verdana, Geneva, "DejaVu Sans", "PingFang SC", "Microsoft YaHei", sans-serif',
+  },
+  {
+    id: 'impact',
+    fontFamily:
+      'Impact, "Arial Narrow", "Franklin Gothic Heavy", "Heiti SC", "SimHei", sans-serif',
+  },
+  {
+    id: 'mono',
+    fontFamily:
+      '"SFMono-Regular", Consolas, "Courier New", "Liberation Mono", "PingFang SC", "Microsoft YaHei", monospace',
+  },
+] as const
+
 export const DEFAULT_WATERMARK_SETTINGS: WatermarkSettings = {
   text: 'Confidential',
   fontSize: 64,
+  fontPreset: DEFAULT_FONT_PRESET,
+  fontBold: true,
+  fontItalic: false,
   color: '#f8fafc',
   opacity: 0.18,
   rotation: -28,
@@ -64,7 +154,33 @@ const MAX_BASE_FILENAME_LENGTH = 120
 const MAX_FALLBACK_DRAWS = 2500
 const WINDOWS_RESERVED_NAME = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])$/i
 const HEX_COLOR_PATTERN = /^#?([0-9a-f]{3}|[0-9a-f]{6})$/i
-const FONT_STACK = '"Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif'
+
+export function isWatermarkFontId(value: unknown): value is WatermarkFontId {
+  return (
+    typeof value === 'string' &&
+    WATERMARK_FONT_PRESETS.some((preset) => preset.id === value)
+  )
+}
+
+export function resolveWatermarkFont(
+  fontPreset?: WatermarkFontId | string,
+): WatermarkFontPreset {
+  return (
+    WATERMARK_FONT_PRESETS.find((preset) => preset.id === fontPreset) ??
+    WATERMARK_FONT_PRESETS[0]
+  )
+}
+
+export function buildCanvasFont(
+  fontSize: number,
+  fontPreset?: WatermarkFontId,
+  options?: { bold?: boolean; italic?: boolean },
+) {
+  const preset = resolveWatermarkFont(fontPreset)
+  const style = options?.italic ? 'italic ' : ''
+  const weight = options?.bold === false ? '400' : '700'
+  return `${style}${weight} ${fontSize}px ${preset.fontFamily}`
+}
 
 function clamp(value: number, min: number, max: number) {
   return Math.min(Math.max(value, min), max)
@@ -285,8 +401,9 @@ function measureTextBlock(
   context: CanvasRenderingContext2D,
   text: string,
   fontSize: number,
+  fontSpec: string,
 ) {
-  context.font = `700 ${fontSize}px ${FONT_STACK}`
+  context.font = fontSpec
   const metrics = context.measureText(text)
   const width = toFiniteNumber(metrics.width, 0)
   const ascent = toFiniteNumber(metrics.actualBoundingBoxAscent, 0)
@@ -299,6 +416,8 @@ function measureTextBlock(
 function createTiledWatermarkCanvas(
   text: string,
   pattern: WatermarkPattern,
+  fontPreset: WatermarkFontId,
+  fontOptions: { bold: boolean; italic: boolean },
 ): { canvas: HTMLCanvasElement; oversample: number } | null {
   if (typeof document === 'undefined') {
     return null
@@ -341,7 +460,7 @@ function createTiledWatermarkCanvas(
 
   tileContext.textAlign = 'center'
   tileContext.textBaseline = 'middle'
-  tileContext.font = `700 ${fontSize}px ${FONT_STACK}`
+  tileContext.font = buildCanvasFont(fontSize, fontPreset, fontOptions)
   tileContext.fillStyle = pattern.fillStyle
   tileContext.shadowColor = 'rgba(15, 23, 42, 0.22)'
   tileContext.shadowBlur = shadowBlur
@@ -392,7 +511,18 @@ export function drawWatermark(
     canvasHeight,
     scale,
   )
-  const textMetrics = measureTextBlock(context, settings.text, fontSize)
+  const fontPreset = resolveWatermarkFont(settings.fontPreset).id
+  const fontOptions = {
+    bold: settings.fontBold,
+    italic: settings.fontItalic,
+  }
+  const measureFont = buildCanvasFont(fontSize, fontPreset, fontOptions)
+  const textMetrics = measureTextBlock(
+    context,
+    settings.text,
+    fontSize,
+    measureFont,
+  )
   const pattern = buildWatermarkPattern(
     canvasWidth,
     canvasHeight,
@@ -404,7 +534,12 @@ export function drawWatermark(
 
   const diagonal = Math.hypot(canvasWidth, canvasHeight)
   const halfSpan = diagonal / 2 + Math.max(pattern.stepX, pattern.stepY) * 2
-  const tile = createTiledWatermarkCanvas(settings.text, pattern)
+  const tile = createTiledWatermarkCanvas(
+    settings.text,
+    pattern,
+    fontPreset,
+    fontOptions,
+  )
   const canvasPattern =
     tile && typeof context.createPattern === 'function'
       ? context.createPattern(tile.canvas, 'repeat')
@@ -444,7 +579,7 @@ export function drawWatermark(
 
   context.textAlign = 'left'
   context.textBaseline = 'middle'
-  context.font = `700 ${pattern.fontSize}px ${FONT_STACK}`
+  context.font = buildCanvasFont(pattern.fontSize, fontPreset, fontOptions)
   context.fillStyle = pattern.fillStyle
   context.shadowColor = 'rgba(15, 23, 42, 0.22)'
   context.shadowBlur = pattern.shadowBlur

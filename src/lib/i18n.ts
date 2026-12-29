@@ -1,5 +1,6 @@
 import { AppError } from './errors'
 import type { ErrorCode, ErrorParams } from './errors'
+import type { WatermarkFontId } from './watermark'
 
 export type Locale = 'en' | 'zh'
 
@@ -53,6 +54,12 @@ export interface Messages {
     paneLabel: string
     textLabel: string
     textPlaceholder: string
+    fontLabel: string
+    fontPresets: Record<WatermarkFontId, string>
+    fontStyleLabel: string
+    fontBold: string
+    fontItalic: string
+    fontHint: string
     sizeLabel: string
     opacityLabel: string
     rotationLabel: string
@@ -130,6 +137,25 @@ const en: Messages = {
     paneLabel: 'Watermark settings',
     textLabel: 'Text',
     textPlaceholder: 'e.g. Confidential',
+    fontLabel: 'Font',
+    fontPresets: {
+      heiti: 'Heiti',
+      songti: 'Songti',
+      kaiti: 'KaiTi',
+      fangsong: 'FangSong',
+      yuanti: 'Yuanti',
+      lishu: 'LiShu',
+      arial: 'Arial',
+      times: 'Times',
+      georgia: 'Georgia',
+      verdana: 'Verdana',
+      impact: 'Impact',
+      mono: 'Mono',
+    },
+    fontStyleLabel: 'Style',
+    fontBold: 'Bold',
+    fontItalic: 'Italic',
+    fontHint: 'Uses system fonts; glyphs may vary slightly across devices.',
     sizeLabel: 'Size',
     opacityLabel: 'Opacity',
     rotationLabel: 'Rotation',
@@ -230,6 +256,25 @@ const zh: Messages = {
     paneLabel: '水印设置',
     textLabel: '文字',
     textPlaceholder: '例如：内部资料',
+    fontLabel: '字体',
+    fontPresets: {
+      heiti: '黑体',
+      songti: '宋体',
+      kaiti: '楷体',
+      fangsong: '仿宋',
+      yuanti: '圆体',
+      lishu: '隶书',
+      arial: 'Arial',
+      times: 'Times',
+      georgia: 'Georgia',
+      verdana: 'Verdana',
+      impact: 'Impact',
+      mono: '等宽',
+    },
+    fontStyleLabel: '样式',
+    fontBold: '加粗',
+    fontItalic: '斜体',
+    fontHint: '使用系统内置字体，不同设备显示可能略有差异。',
     sizeLabel: '字号',
     opacityLabel: '透明',
     rotationLabel: '旋转',

@@ -2,6 +2,8 @@ import { describe, expect, it, vi } from 'vitest'
 
 import {
   DEFAULT_WATERMARK_SETTINGS,
+  WATERMARK_FONT_PRESETS,
+  buildCanvasFont,
   buildExportFileName,
   buildWatermarkPattern,
   computeScaledFontSize,
@@ -9,6 +11,8 @@ import {
   fitImageIntoBox,
   inferMimeType,
   isSupportedImage,
+  isWatermarkFontId,
+  resolveWatermarkFont,
   sanitizeFileNamePart,
   toDisplayFormat,
   toRgba,
@@ -148,6 +152,9 @@ describe('watermark helpers', () => {
       {
         text: '测试',
         fontSize: Number.NaN,
+        fontPreset: 'heiti',
+        fontBold: true,
+        fontItalic: false,
         color: 'invalid',
         opacity: Number.NaN,
         rotation: Number.NaN,
@@ -220,6 +227,61 @@ describe('watermark helpers', () => {
     expect(toDisplayFormat('photo.png')).toBe('PNG')
     expect(toDisplayFormat('image/jpeg')).toBe('JPG')
     expect(toDisplayFormat('image/png')).toBe('PNG')
+  })
+
+  it('resolves font presets safely and builds canvas font strings with bold/italic', () => {
+    expect(WATERMARK_FONT_PRESETS.length).toBeGreaterThanOrEqual(12)
+    expect(isWatermarkFontId('songti')).toBe(true)
+    expect(isWatermarkFontId('georgia')).toBe(true)
+    expect(isWatermarkFontId('unknown-font')).toBe(false)
+
+    expect(resolveWatermarkFont('unknown-font').id).toBe('heiti')
+    expect(buildCanvasFont(48, 'songti', { bold: false, italic: false })).toContain(
+      '400 48px Georgia',
+    )
+    expect(buildCanvasFont(48, 'times', { bold: true, italic: true })).toContain(
+      'italic 700 48px "Times New Roman"',
+    )
+  })
+
+  it('passes the selected font preset, bold, and italic into measureText', () => {
+    let capturedFont = ''
+    const context = {
+      get font() {
+        return capturedFont
+      },
+      set font(value: string) {
+        capturedFont = value
+      },
+      measureText: vi.fn(() => ({
+        width: 120,
+        actualBoundingBoxAscent: 30,
+        actualBoundingBoxDescent: 6,
+      })),
+      save: vi.fn(),
+      restore: vi.fn(),
+      translate: vi.fn(),
+      rotate: vi.fn(),
+      fillText: vi.fn(),
+    } as unknown as CanvasRenderingContext2D
+
+    drawWatermark(
+      context,
+      {
+        ...DEFAULT_WATERMARK_SETTINGS,
+        text: 'MooMark',
+        fontSize: 40,
+        fontPreset: 'kaiti',
+        fontBold: false,
+        fontItalic: true,
+      },
+      1200,
+      800,
+      1,
+    )
+
+    expect(capturedFont.startsWith('italic 400 40px ')).toBe(true)
+    expect(capturedFont).toContain('KaiTi')
   })
 
   it('converts hex color values to rgba strings and rejects invalid hex input', () => {

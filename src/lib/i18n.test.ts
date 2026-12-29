@@ -8,6 +8,7 @@ import {
   formatWatermarkError,
   parseStoredLocale,
 } from './i18n'
+import { WATERMARK_FONT_PRESETS } from './watermark'
 
 describe('i18n helpers', () => {
   it('defaults to English and parses stored locale values safely', () => {
@@ -21,11 +22,14 @@ describe('i18n helpers', () => {
     expect(parseStoredLocale(undefined)).toBe('en')
   })
 
-  it('keeps English and Chinese error code dictionaries in sync', () => {
+  it('keeps English and Chinese error code dictionaries and font labels in sync', () => {
+    const presetIds = WATERMARK_FONT_PRESETS.map((preset) => preset.id).sort()
     expect(Object.keys(MESSAGES.en.errors).sort()).toEqual(
       Object.keys(MESSAGES.zh.errors).sort(),
     )
     expect(Object.keys(MESSAGES.en).sort()).toEqual(Object.keys(MESSAGES.zh).sort())
+    expect(Object.keys(MESSAGES.en.controls.fontPresets).sort()).toEqual(presetIds)
+    expect(Object.keys(MESSAGES.zh.controls.fontPresets).sort()).toEqual(presetIds)
   })
 
   it('formats typed AppError instances in the active language', () => {

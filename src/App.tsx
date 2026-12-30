@@ -36,6 +36,12 @@ import {
 } from './lib/i18n'
 import { DecodedImageCache, decodeImageFile } from './lib/imageCache'
 import {
+  applyThemeToDocument,
+  getSavedTheme,
+  persistTheme,
+  type ThemeMode,
+} from './lib/theme'
+import {
   DEFAULT_WATERMARK_SETTINGS,
   MAX_BATCH_BYTES,
   MAX_BATCH_IMAGES,
@@ -137,6 +143,7 @@ async function createImageFromFile(
 
 function App() {
   const [locale, setLocale] = useState<Locale>(() => readInitialLocale())
+  const [theme, setTheme] = useState<ThemeMode>(() => getSavedTheme())
   const [images, setImages] = useState<SelectedImage[]>([])
   const [currentImageId, setCurrentImageId] = useState<string | null>(null)
   const [settings, setSettings] = useState<WatermarkSettings>(() => {
@@ -196,6 +203,10 @@ function App() {
   }, [locale, t])
 
   useEffect(() => {
+    applyThemeToDocument(theme)
+  }, [theme])
+
+  useEffect(() => {
     persistFontPrefs({
       fontPreset: settings.fontPreset,
       fontBold: settings.fontBold,
@@ -223,6 +234,12 @@ function App() {
     },
     [locale],
   )
+
+  const handleThemeToggle = useCallback(() => {
+    const nextTheme: ThemeMode = theme === 'dark' ? 'light' : 'dark'
+    setTheme(nextTheme)
+    persistTheme(nextTheme)
+  }, [theme])
 
   const setImagesSync = useCallback((nextImages: SelectedImage[]) => {
     imagesRef.current = nextImages
@@ -865,6 +882,61 @@ function App() {
               {t.language.zh}
             </button>
           </div>
+          <button
+            className="theme-toggle"
+            type="button"
+            data-testid="theme-toggle"
+            aria-label={
+              theme === 'dark'
+                ? `${t.theme.toggleLabel}: ${t.theme.switchToLight}`
+                : `${t.theme.toggleLabel}: ${t.theme.switchToDark}`
+            }
+            aria-pressed={theme === 'dark'}
+            title={
+              theme === 'dark' ? t.theme.switchToLight : t.theme.switchToDark
+            }
+            onClick={handleThemeToggle}
+          >
+            {theme === 'dark' ? (
+              <svg
+                width="19"
+                height="19"
+                viewBox="0 0 24 24"
+                fill="none"
+                aria-hidden="true"
+              >
+                <circle
+                  cx="12"
+                  cy="12"
+                  r="4"
+                  stroke="currentColor"
+                  strokeWidth="1.8"
+                />
+                <path
+                  d="M12 3v2M12 19v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M3 12h2M19 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"
+                  stroke="currentColor"
+                  strokeWidth="1.8"
+                  strokeLinecap="round"
+                />
+              </svg>
+            ) : (
+              <svg
+                width="19"
+                height="19"
+                viewBox="0 0 24 24"
+                fill="none"
+                aria-hidden="true"
+              >
+                <path
+                  d="M20.35 14.7A8.5 8.5 0 0 1 9.3 3.65a8.5 8.5 0 1 0 11.05 11.05Z"
+                  stroke="currentColor"
+                  strokeWidth="1.8"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+              </svg>
+            )}
+          </button>
           <button
             className="btn btn-secondary"
             type="button"

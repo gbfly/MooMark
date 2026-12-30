@@ -27,6 +27,11 @@ export interface Messages {
     en: string
     zh: string
   }
+  theme: {
+    toggleLabel: string
+    switchToLight: string
+    switchToDark: string
+  }
   topbar: {
     loading: string
     addImages: string
@@ -109,6 +114,11 @@ const en: Messages = {
     groupLabel: 'Language',
     en: 'EN',
     zh: '中文',
+  },
+  theme: {
+    toggleLabel: 'Appearance theme',
+    switchToLight: 'Switch to light theme',
+    switchToDark: 'Switch to dark theme',
   },
   topbar: {
     loading: 'Loading…',
@@ -228,6 +238,11 @@ const zh: Messages = {
     groupLabel: '语言',
     en: 'EN',
     zh: '中文',
+  },
+  theme: {
+    toggleLabel: '主题外观',
+    switchToLight: '切换到浅色主题',
+    switchToDark: '切换到深色主题',
   },
   topbar: {
     loading: '载入中…',

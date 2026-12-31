@@ -4,7 +4,7 @@ import type { WatermarkFontId } from './watermark'
 
 export type Locale = 'en' | 'zh'
 
-export const DEFAULT_LOCALE: Locale = 'en'
+export const DEFAULT_LOCALE: Locale = 'zh'
 export const LOCALE_STORAGE_KEY = 'moomark-locale'
 
 export const DEFAULT_WATERMARK_TEXT: Record<Locale, string> = {
@@ -21,6 +21,7 @@ export interface Messages {
   brand: {
     name: string
     tagline: string
+    portalLink: string
   }
   language: {
     groupLabel: string
@@ -109,6 +110,7 @@ const en: Messages = {
   brand: {
     name: 'MooMark',
     tagline: '100% local · Images never leave your browser',
+    portalLink: 'uucow Toolbox',
   },
   language: {
     groupLabel: 'Language',
@@ -226,13 +228,14 @@ const en: Messages = {
 const zh: Messages = {
   meta: {
     htmlLang: 'zh-CN',
-    title: 'MooMark — 图片平铺水印工具',
+    title: 'MooMark 哞印 — 本地批量图片平铺水印工具',
     description:
-      '纯前端图片平铺水印工具，所有处理均在浏览器本地完成，图片不会上传。',
+      'MooMark 哞印：纯前端批量图片平铺水印工具，所有处理均在浏览器本地完成，图片不会上传。',
   },
   brand: {
-    name: 'MooMark',
+    name: 'MooMark 哞印',
     tagline: '纯本地处理 · 图片不会上传',
+    portalLink: 'uucow 哞工具箱',
   },
   language: {
     groupLabel: '语言',
@@ -352,15 +355,49 @@ export function parseStoredLocale(raw: string | null | undefined): Locale {
   return raw === 'zh' || raw === 'en' ? raw : DEFAULT_LOCALE
 }
 
-export function readInitialLocale(): Locale {
-  if (typeof window === 'undefined') {
+function getDefaultNavigator(): Pick<Navigator, 'language' | 'languages'> | null {
+  return typeof navigator !== 'undefined' ? navigator : null
+}
+
+export function detectLocaleFromNavigator(
+  nav: Pick<Navigator, 'language' | 'languages'> | null = getDefaultNavigator(),
+): Locale {
+  if (!nav) {
     return DEFAULT_LOCALE
   }
-  try {
-    return parseStoredLocale(window.localStorage.getItem(LOCALE_STORAGE_KEY))
-  } catch {
-    return DEFAULT_LOCALE
+  const candidates = [
+    ...(Array.isArray(nav.languages) ? nav.languages : []),
+    nav.language,
+  ].filter((item): item is string => typeof item === 'string' && item.trim().length > 0)
+
+  if (candidates.some((lang) => lang.trim().toLowerCase().startsWith('zh'))) {
+    return 'zh'
   }
+  if (
+    typeof nav.language === 'string' &&
+    nav.language.trim().toLowerCase().startsWith('en')
+  ) {
+    return 'en'
+  }
+  return DEFAULT_LOCALE
+}
+
+export function readInitialLocale(
+  storage: Pick<Storage, 'getItem'> | null =
+    typeof window !== 'undefined' ? window.localStorage : null,
+  nav: Pick<Navigator, 'language' | 'languages'> | null = getDefaultNavigator(),
+): Locale {
+  if (storage) {
+    try {
+      const saved = storage.getItem(LOCALE_STORAGE_KEY)
+      if (saved === 'zh' || saved === 'en') {
+        return saved
+      }
+    } catch {
+      // Ignore storage read errors in restricted environments.
+    }
+  }
+  return detectLocaleFromNavigator(nav)
 }
 
 export function persistLocale(locale: Locale) {

@@ -5,21 +5,42 @@ import {
   DEFAULT_LOCALE,
   DEFAULT_WATERMARK_TEXT,
   MESSAGES,
+  detectLocaleFromNavigator,
   formatWatermarkError,
   parseStoredLocale,
+  readInitialLocale,
 } from './i18n'
 import { WATERMARK_FONT_PRESETS } from './watermark'
 
 describe('i18n helpers', () => {
-  it('defaults to English and parses stored locale values safely', () => {
-    expect(DEFAULT_LOCALE).toBe('en')
+  it('defaults to Chinese and prioritizes zh-CN from navigator.language', () => {
+    expect(DEFAULT_LOCALE).toBe('zh')
     expect(DEFAULT_WATERMARK_TEXT.en).toBe('Confidential')
     expect(DEFAULT_WATERMARK_TEXT.zh).toBe('内部资料')
     expect(parseStoredLocale('zh')).toBe('zh')
     expect(parseStoredLocale('en')).toBe('en')
-    expect(parseStoredLocale('fr')).toBe('en')
-    expect(parseStoredLocale(null)).toBe('en')
-    expect(parseStoredLocale(undefined)).toBe('en')
+    expect(parseStoredLocale('fr')).toBe('zh')
+    expect(parseStoredLocale(null)).toBe('zh')
+    expect(parseStoredLocale(undefined)).toBe('zh')
+
+    expect(detectLocaleFromNavigator(null)).toBe('zh')
+    expect(detectLocaleFromNavigator({ language: 'zh-CN', languages: ['zh-CN'] })).toBe('zh')
+    expect(detectLocaleFromNavigator({ language: 'en-US', languages: ['en-US', 'zh-CN'] })).toBe('zh')
+    expect(detectLocaleFromNavigator({ language: 'en-US', languages: ['en-US'] })).toBe('en')
+    expect(detectLocaleFromNavigator({ language: 'ja-JP', languages: ['ja-JP'] })).toBe('zh')
+
+    expect(
+      readInitialLocale(
+        { getItem: () => 'en' },
+        { language: 'zh-CN', languages: ['zh-CN'] },
+      ),
+    ).toBe('en')
+    expect(
+      readInitialLocale(
+        { getItem: () => null },
+        { language: 'zh-CN', languages: ['zh-CN'] },
+      ),
+    ).toBe('zh')
   })
 
   it('keeps English and Chinese error code dictionaries and font labels in sync', () => {

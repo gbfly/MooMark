@@ -91,7 +91,7 @@ describe('theme helpers', () => {
       },
     }
 
-    expect(getCookieDomain('water.uucow.com')).toBe('.uucow.com')
+    expect(getCookieDomain('mark.uucow.com')).toBe('.uucow.com')
     expect(getCookieDomain('localhost')).toBeNull()
     expect(readThemeFromCookie('foo=1; uucow-theme=light')).toBe('light')
 
@@ -104,7 +104,7 @@ describe('theme helpers', () => {
     // Dual-writes Domain=.uucow.com cookie + moomark-theme in production
     const prodDoc = { cookie: '' }
     persistTheme('dark', storage, prodDoc, {
-      hostname: 'water.uucow.com',
+      hostname: 'mark.uucow.com',
       protocol: 'https:',
     })
     expect(prodDoc.cookie).toContain(`${THEME_COOKIE_NAME}=dark`)

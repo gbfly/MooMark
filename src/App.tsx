@@ -860,6 +860,9 @@ function App() {
         </div>
 
         <div className="topbar-actions">
+          <a className="portal-link" href="https://uucow.com/">
+            <span aria-hidden="true">←</span> {t.brand.portalLink}
+          </a>
           <div
             className="lang-switch"
             role="group"

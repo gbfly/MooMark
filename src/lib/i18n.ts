@@ -49,6 +49,10 @@ export interface Messages {
     dropzoneIdle: string
     dropzoneActive: string
     dropzoneHint: string
+    importLimitsLabel: string
+    limitPerImage: (maxMb: number) => string
+    limitPerBatch: (maxMb: number) => string
+    limitMaxCount: (maxCount: number) => string
   }
   thumbs: {
     listLabel: string
@@ -138,6 +142,10 @@ const en: Messages = {
     dropzoneIdle: 'Click or drop images here',
     dropzoneActive: 'Release to import',
     dropzoneHint: 'PNG, JPG, JPEG · Multi-select · Ctrl+V to paste screenshots',
+    importLimitsLabel: 'Import limits',
+    limitPerImage: (maxMb) => `≤ ${maxMb} MB each`,
+    limitPerBatch: (maxMb) => `≤ ${maxMb} MB total`,
+    limitMaxCount: (maxCount) => `Max ${maxCount} images`,
   },
   thumbs: {
     listLabel: 'Imported images',
@@ -263,6 +271,10 @@ const zh: Messages = {
     dropzoneIdle: '点击或拖拽图片到这里',
     dropzoneActive: '松开即可导入',
     dropzoneHint: '支持 PNG、JPG、JPEG · 可多选 · 支持 Ctrl+V 粘贴截图',
+    importLimitsLabel: '导入限制',
+    limitPerImage: (maxMb) => `单张 ≤ ${maxMb} MB`,
+    limitPerBatch: (maxMb) => `单次 ≤ ${maxMb} MB`,
+    limitMaxCount: (maxCount) => `最多 ${maxCount} 张`,
   },
   thumbs: {
     listLabel: '已导入图片',

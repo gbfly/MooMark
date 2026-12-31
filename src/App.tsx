@@ -10,6 +10,7 @@ import {
 } from 'react'
 
 import './App.css'
+import { ImportLimits } from './components/ImportLimits'
 import { ThumbnailStrip } from './components/ThumbnailStrip'
 import { AppError } from './lib/errors'
 import {
@@ -1035,6 +1036,7 @@ function App() {
                 onRemove={handleRemoveImage}
                 onAdd={openFilePicker}
               />
+              <ImportLimits labels={t.preview} variant="pane" />
             </>
           ) : (
             <button
@@ -1063,6 +1065,7 @@ function App() {
                 {isDragging ? t.preview.dropzoneActive : t.preview.dropzoneIdle}
               </strong>
               <span>{t.preview.dropzoneHint}</span>
+              <ImportLimits labels={t.preview} variant="dropzone" />
             </button>
           )}
         </section>

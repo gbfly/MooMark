@@ -10,7 +10,12 @@ import {
   parseStoredLocale,
   readInitialLocale,
 } from './i18n'
-import { WATERMARK_FONT_PRESETS } from './watermark'
+import {
+  MAX_BATCH_BYTES,
+  MAX_BATCH_IMAGES,
+  MAX_IMAGE_BYTES,
+  WATERMARK_FONT_PRESETS,
+} from './watermark'
 
 describe('i18n helpers', () => {
   it('defaults to Chinese and prioritizes zh-CN from navigator.language', () => {
@@ -49,8 +54,36 @@ describe('i18n helpers', () => {
       Object.keys(MESSAGES.zh.errors).sort(),
     )
     expect(Object.keys(MESSAGES.en).sort()).toEqual(Object.keys(MESSAGES.zh).sort())
+    expect(Object.keys(MESSAGES.en.preview).sort()).toEqual(
+      Object.keys(MESSAGES.zh.preview).sort(),
+    )
     expect(Object.keys(MESSAGES.en.controls.fontPresets).sort()).toEqual(presetIds)
     expect(Object.keys(MESSAGES.zh.controls.fontPresets).sort()).toEqual(presetIds)
+  })
+
+  it('formats import limit labels dynamically from watermark constants', () => {
+    const maxImageMb = Math.round(MAX_IMAGE_BYTES / (1024 * 1024))
+    const maxBatchMb = Math.round(MAX_BATCH_BYTES / (1024 * 1024))
+
+    expect(MESSAGES.zh.preview.limitPerImage(maxImageMb)).toBe(
+      `单张 ≤ ${maxImageMb} MB`,
+    )
+    expect(MESSAGES.zh.preview.limitPerBatch(maxBatchMb)).toBe(
+      `单次 ≤ ${maxBatchMb} MB`,
+    )
+    expect(MESSAGES.zh.preview.limitMaxCount(MAX_BATCH_IMAGES)).toBe(
+      `最多 ${MAX_BATCH_IMAGES} 张`,
+    )
+
+    expect(MESSAGES.en.preview.limitPerImage(maxImageMb)).toBe(
+      `≤ ${maxImageMb} MB each`,
+    )
+    expect(MESSAGES.en.preview.limitPerBatch(maxBatchMb)).toBe(
+      `≤ ${maxBatchMb} MB total`,
+    )
+    expect(MESSAGES.en.preview.limitMaxCount(MAX_BATCH_IMAGES)).toBe(
+      `Max ${MAX_BATCH_IMAGES} images`,
+    )
   })
 
   it('formats typed AppError instances in the active language', () => {

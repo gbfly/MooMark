@@ -1,5 +1,5 @@
 {
-  "name": "watermarker",
+  "name": "moomark",
   "private": true,
   "version": "1.2.0",
   "description": "Pure frontend web app for adding tiled text watermarks to images",

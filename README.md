@@ -1,4 +1,4 @@
-# Watermarker
+# MooMark 哞印
 
 纯前端图片平铺水印工具，所有渲染与导出均在浏览器本地 Canvas 2D 完成，图片不会上传到任何服务器。可直接部署到 Cloudflare Pages 等静态托管平台。
 

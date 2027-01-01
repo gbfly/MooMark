@@ -10,9 +10,15 @@ import {
 } from 'react'
 
 import './App.css'
+import { ExifPanel } from './components/ExifPanel'
 import { ImportLimits } from './components/ImportLimits'
 import { ThumbnailStrip } from './components/ThumbnailStrip'
 import { AppError } from './lib/errors'
+import {
+  readExifFromBlob,
+  verifyExportedBlob,
+  type ExifMetadataSummary,
+} from './lib/exif'
 import {
   createId,
   delay,
@@ -59,6 +65,16 @@ import {
 } from './lib/watermark'
 import type { WatermarkFontId, WatermarkSettings } from './lib/watermark'
 import type { ExportProgress, NoticeState, SelectedImage } from './types'
+
+type ExportVerificationSummary =
+  | { kind: 'clean'; checkedCount: number; totalExported: number }
+  | {
+      kind: 'residual'
+      residualFields: number
+      checkedCount: number
+      totalExported: number
+    }
+  | { kind: 'unavailable'; totalExported: number }
 
 const PREVIEW_MAX_WIDTH = 1400
 const PREVIEW_MAX_HEIGHT = 920
@@ -166,6 +182,10 @@ function App() {
   })
   const [previewError, setPreviewError] = useState<string | null>(null)
   const [previewRetryToken, setPreviewRetryToken] = useState(0)
+  const [exifById, setExifById] = useState<Record<string, ExifMetadataSummary>>({})
+  const [exifPanelOpen, setExifPanelOpen] = useState(false)
+  const [exportVerification, setExportVerification] =
+    useState<ExportVerificationSummary | null>(null)
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null)
   const fileInputRef = useRef<HTMLInputElement | null>(null)
@@ -190,6 +210,10 @@ function App() {
   const currentImageIndex = currentImage
     ? images.findIndex((item) => item.id === currentImage.id) + 1
     : 0
+  const currentExifSummary = currentImage
+    ? (exifById[currentImage.id] ?? null)
+    : null
+  const isExifLoading = Boolean(currentImage && currentExifSummary === null)
   const isBusy = isImporting || exportProgress.running
 
   useEffect(() => {
@@ -214,6 +238,32 @@ function App() {
       fontItalic: settings.fontItalic,
     })
   }, [settings.fontPreset, settings.fontBold, settings.fontItalic])
+
+  useEffect(() => {
+    if (!currentImage) {
+      return
+    }
+    const targetId = currentImage.id
+    if (exifById[targetId] !== undefined) {
+      return
+    }
+
+    let cancelled = false
+    void readExifFromBlob(currentImage.file, currentImage.mimeType).then(
+      (summary) => {
+        if (cancelled || !mountedRef.current) {
+          return
+        }
+        setExifById((prev) =>
+          prev[targetId] !== undefined ? prev : { ...prev, [targetId]: summary },
+        )
+      },
+    )
+
+    return () => {
+      cancelled = true
+    }
+  }, [currentImage, exifById])
 
   const handleLocaleChange = useCallback(
     (nextLocale: Locale) => {
@@ -652,6 +702,19 @@ function App() {
 
       const nextImages = currentList.filter((item) => item.id !== imageId)
       setImagesSync(nextImages)
+      setExifById((prev) => {
+        if (!(imageId in prev)) {
+          return prev
+        }
+        const next = { ...prev }
+        delete next[imageId]
+        return next
+      })
+
+      if (nextImages.length === 0) {
+        setExifPanelOpen(false)
+        setExportVerification(null)
+      }
 
       if (imageId === currentImageIdRef.current) {
         setPreviewError(null)
@@ -678,6 +741,9 @@ function App() {
 
     setImagesSync([])
     setCurrentImageIdSync(null)
+    setExifById({})
+    setExifPanelOpen(false)
+    setExportVerification(null)
     setPreviewError(null)
     setNotice(null)
   }
@@ -721,6 +787,7 @@ function App() {
     exportCancelRef.current = false
     isExportingRef.current = true
     setNotice(null)
+    setExportVerification(null)
     setExportProgress({ running: true, current: 0, total: exportImages.length })
 
     const reservedNames = new Set<string>()
@@ -728,6 +795,8 @@ function App() {
     let failed = 0
     let cancelledCount = 0
     let firstError = ''
+    let verifiedCount = 0
+    let residualFields = 0
 
     try {
       for (const [index, item] of exportImages.entries()) {
@@ -767,6 +836,14 @@ function App() {
           downloadBlob(blob, fileName)
           succeeded += 1
 
+          const verification = await verifyExportedBlob(blob, item.mimeType)
+          if (verification.status === 'clean') {
+            verifiedCount += 1
+          } else if (verification.status === 'residual') {
+            verifiedCount += 1
+            residualFields += verification.fieldCount
+          }
+
           if (exportImages.length > 1 && index < exportImages.length - 1) {
             await delay(DOWNLOAD_GAP_MS)
           }
@@ -791,6 +868,29 @@ function App() {
 
     const latestMessages = messagesRef.current
 
+    let verificationSummary: ExportVerificationSummary | null = null
+    if (succeeded > 0) {
+      verificationSummary =
+        residualFields > 0
+          ? {
+              kind: 'residual',
+              residualFields,
+              checkedCount: verifiedCount,
+              totalExported: succeeded,
+            }
+          : verifiedCount > 0
+            ? {
+                kind: 'clean',
+                checkedCount: verifiedCount,
+                totalExported: succeeded,
+              }
+            : {
+                kind: 'unavailable',
+                totalExported: succeeded,
+              }
+      setExportVerification(verificationSummary)
+    }
+
     if (cancelledCount > 0) {
       setNotice({
         kind: 'info',
@@ -801,13 +901,37 @@ function App() {
         ),
       })
     } else if (failed === 0) {
-      setNotice({
-        kind: 'success',
-        text:
+      if (verificationSummary?.kind === 'residual') {
+        setNotice({
+          kind: 'error',
+          text: latestMessages.controls.verifyResidual(
+            verificationSummary.residualFields,
+          ),
+        })
+      } else {
+        const baseText =
           succeeded === 1
             ? latestMessages.notices.exportSuccessSingle
-            : latestMessages.notices.exportSuccessBatch(succeeded),
-      })
+            : latestMessages.notices.exportSuccessBatch(succeeded)
+        const verifyText =
+          verificationSummary?.kind === 'clean'
+            ? verificationSummary.totalExported === 1
+              ? latestMessages.controls.verifyCleanSingle
+              : verificationSummary.checkedCount ===
+                  verificationSummary.totalExported
+                ? latestMessages.controls.verifyCleanBatch(
+                    verificationSummary.checkedCount,
+                  )
+                : latestMessages.controls.verifyCleanPartial(
+                    verificationSummary.checkedCount,
+                    verificationSummary.totalExported,
+                  )
+            : ''
+        setNotice({
+          kind: 'success',
+          text: verifyText ? `${baseText} ${verifyText}` : baseText,
+        })
+      }
     } else {
       setNotice({
         kind: 'error',
@@ -827,6 +951,21 @@ function App() {
     : images.length > 1
       ? t.controls.exportAll(images.length)
       : t.controls.exportSingle
+
+  const exportVerifyText = exportVerification
+    ? exportVerification.kind === 'residual'
+      ? t.controls.verifyResidual(exportVerification.residualFields)
+      : exportVerification.kind === 'clean'
+        ? exportVerification.totalExported === 1
+          ? t.controls.verifyCleanSingle
+          : exportVerification.checkedCount === exportVerification.totalExported
+            ? t.controls.verifyCleanBatch(exportVerification.checkedCount)
+            : t.controls.verifyCleanPartial(
+                exportVerification.checkedCount,
+                exportVerification.totalExported,
+              )
+        : t.controls.verifyUnavailable
+    : null
 
   return (
     <div
@@ -992,12 +1131,46 @@ function App() {
                 <span className="preview-name" title={currentImage.name}>
                   {currentImage.name}
                 </span>
-                <span className="preview-meta">
-                  {currentImageIndex}/{images.length} · {currentImage.width} ×{' '}
-                  {currentImage.height} · {toDisplayFormat(currentImage.mimeType)}{' '}
-                  · {formatFileSize(currentImage.sizeBytes)}
-                </span>
+                <div className="preview-bar-side">
+                  <span className="preview-meta">
+                    {currentImageIndex}/{images.length} · {currentImage.width} ×{' '}
+                    {currentImage.height} ·{' '}
+                    {toDisplayFormat(currentImage.mimeType)} ·{' '}
+                    {formatFileSize(currentImage.sizeBytes)}
+                  </span>
+                  <button
+                    type="button"
+                    className={`exif-trigger ${exifPanelOpen ? 'exif-trigger-open' : ''} ${currentExifSummary && currentExifSummary.fieldCount > 0 ? 'exif-trigger-has-data' : ''}`}
+                    data-testid="exif-trigger"
+                    aria-expanded={exifPanelOpen}
+                    aria-label={t.exif.badgeAriaLabel(
+                      isExifLoading ? null : (currentExifSummary?.fieldCount ?? 0),
+                    )}
+                    onClick={() => setExifPanelOpen((open) => !open)}
+                  >
+                    <span className="exif-trigger-dot" aria-hidden="true" />
+                    <span>
+                      {isExifLoading
+                        ? t.exif.badgeLoading
+                        : t.exif.badgeLabel(
+                            currentExifSummary?.fieldCount ?? 0,
+                          )}
+                    </span>
+                  </button>
+                </div>
               </div>
+
+              {exifPanelOpen ? (
+                <ExifPanel
+                  imageId={currentImage.id}
+                  canvasWidth={currentImage.width}
+                  canvasHeight={currentImage.height}
+                  loading={isExifLoading}
+                  summary={currentExifSummary}
+                  labels={t.exif}
+                  onClose={() => setExifPanelOpen(false)}
+                />
+              ) : null}
 
               <div className="preview-stage">
                 <canvas
@@ -1260,6 +1433,77 @@ function App() {
                 {t.controls.cancelExport}
               </button>
             ) : null}
+            {exportVerification && exportVerifyText ? (
+              <div
+                className={`export-verify-status export-verify-${exportVerification.kind}`}
+                role={exportVerification.kind === 'residual' ? 'alert' : 'status'}
+                data-testid="export-verify-status"
+              >
+                <span className="export-verify-icon" aria-hidden="true">
+                  {exportVerification.kind === 'clean' ? (
+                    <svg
+                      width="14"
+                      height="14"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="2.3"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                    >
+                      <path d="M20 6 9 17l-5-5" />
+                    </svg>
+                  ) : exportVerification.kind === 'residual' ? (
+                    <svg
+                      width="14"
+                      height="14"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="2.2"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                    >
+                      <path d="M12 9v4" />
+                      <path d="M12 17h.01" />
+                      <path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0Z" />
+                    </svg>
+                  ) : (
+                    <svg
+                      width="14"
+                      height="14"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="2"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                    >
+                      <circle cx="12" cy="12" r="9" />
+                      <path d="M12 8h.01" />
+                      <path d="M11 12h1v4h1" />
+                    </svg>
+                  )}
+                </span>
+                <span>{exportVerifyText}</span>
+              </div>
+            ) : null}
+            <div className="export-strip-note">
+              <svg
+                width="13"
+                height="13"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
+              >
+                <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10Z" />
+              </svg>
+              <span>{t.controls.exportStripBadge}</span>
+            </div>
             <p className="controls-hint">
               {images.length > 1
                 ? t.controls.hintBatch

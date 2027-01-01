@@ -57,6 +57,27 @@ describe('i18n helpers', () => {
     expect(Object.keys(MESSAGES.en.preview).sort()).toEqual(
       Object.keys(MESSAGES.zh.preview).sort(),
     )
+    expect(Object.keys(MESSAGES.en.controls).sort()).toEqual(
+      Object.keys(MESSAGES.zh.controls).sort(),
+    )
+    expect(Object.keys(MESSAGES.en.notices).sort()).toEqual(
+      Object.keys(MESSAGES.zh.notices).sort(),
+    )
+    expect(Object.keys(MESSAGES.en.exif).sort()).toEqual(
+      Object.keys(MESSAGES.zh.exif).sort(),
+    )
+    expect(Object.keys(MESSAGES.en.exif.fields).sort()).toEqual(
+      Object.keys(MESSAGES.zh.exif.fields).sort(),
+    )
+    expect(Object.keys(MESSAGES.en.exif.orientations).sort()).toEqual(
+      Object.keys(MESSAGES.zh.exif.orientations).sort(),
+    )
+    expect(Object.keys(MESSAGES.en.exif.whiteBalanceValues).sort()).toEqual(
+      Object.keys(MESSAGES.zh.exif.whiteBalanceValues).sort(),
+    )
+    expect(Object.keys(MESSAGES.en.exif.flashValues).sort()).toEqual(
+      Object.keys(MESSAGES.zh.exif.flashValues).sort(),
+    )
     expect(Object.keys(MESSAGES.en.controls.fontPresets).sort()).toEqual(presetIds)
     expect(Object.keys(MESSAGES.zh.controls.fontPresets).sort()).toEqual(presetIds)
   })

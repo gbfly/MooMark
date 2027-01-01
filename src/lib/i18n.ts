@@ -83,6 +83,65 @@ export interface Messages {
     cancelExport: string
     hintSingle: string
     hintBatch: string
+    exportStripBadge: string
+    verifyCleanSingle: string
+    verifyCleanBatch: (checkedCount: number) => string
+    verifyCleanPartial: (checkedCount: number, totalCount: number) => string
+    verifyResidual: (count: number) => string
+    verifyUnavailable: string
+  }
+  exif: {
+    badgeLoading: string
+    badgeLabel: (count: number) => string
+    badgeAriaLabel: (count: number | null) => string
+    panelTitle: string
+    closePanel: string
+    loading: string
+    empty: string
+    emptyHint: string
+    stripNotice: string
+    gpsSectionTitle: string
+    gpsLocalOnlyBadge: string
+    gpsNone: string
+    gpsDecimalLabel: string
+    gpsDmsLabel: string
+    gpsAltitudeLabel: string
+    fields: {
+      camera: string
+      lens: string
+      dateTaken: string
+      exposureTime: string
+      fNumber: string
+      iso: string
+      focalLength: string
+      exposureCompensation: string
+      whiteBalance: string
+      flash: string
+      software: string
+      orientation: string
+      exifDimensions: string
+    }
+    focalLength35mm: (focalMm: string, eqMm: number) => string
+    orientations: Record<1 | 2 | 3 | 4 | 5 | 6 | 7 | 8, string>
+    orientationAutoNote: string
+    exifPreRotationNote: string
+    formatWithDetails: (base: string, details: string[]) => string
+    whiteBalanceValues: {
+      auto: string
+      manual: string
+      unknown: (raw: string) => string
+    }
+    flashValues: {
+      noFunction: string
+      fired: string
+      didNotFire: string
+      compulsory: string
+      suppressed: string
+      autoMode: string
+      redEye: string
+      returnDetected: string
+      returnNotDetected: string
+    }
   }
   notices: {
     busyExportingAdd: string
@@ -191,6 +250,83 @@ const en: Messages = {
       'Tiling adapts automatically. Original resolution and format are preserved; EXIF / ICC metadata is stripped on export.',
     hintBatch:
       'Tiling adapts automatically. Exports trigger sequential downloads and strip EXIF / ICC metadata.',
+    exportStripBadge: 'Canvas re-encoding · Auto-strips EXIF / GPS',
+    verifyCleanSingle: 'Verified: 0 EXIF metadata fields in exported file',
+    verifyCleanBatch: (checkedCount) =>
+      `Verified: 0 EXIF metadata fields across all ${checkedCount} exported files`,
+    verifyCleanPartial: (checkedCount, totalCount) =>
+      `Verified ${checkedCount}/${totalCount} files: 0 EXIF metadata fields`,
+    verifyResidual: (count) =>
+      `Warning: detected ${count} residual metadata ${count === 1 ? 'field' : 'fields'} in exported file`,
+    verifyUnavailable: 'Export complete (metadata verification skipped)',
+  },
+  exif: {
+    badgeLoading: 'EXIF …',
+    badgeLabel: (count) => `EXIF · ${count}`,
+    badgeAriaLabel: (count) =>
+      count === null
+        ? 'Inspect EXIF metadata (loading)'
+        : `Inspect EXIF metadata (${count} items)`,
+    panelTitle: 'EXIF Metadata',
+    closePanel: 'Close EXIF panel',
+    loading: 'Reading metadata…',
+    empty: 'No EXIF metadata detected',
+    emptyHint:
+      'Canvas re-encoding on export guarantees no EXIF / GPS metadata remains.',
+    stripNotice:
+      'EXIF / GPS metadata is automatically stripped via Canvas re-encoding on export',
+    gpsSectionTitle: 'GPS Location',
+    gpsLocalOnlyBadge: 'Local only · Stripped on export',
+    gpsNone: 'GPS: No location detected',
+    gpsDecimalLabel: 'Decimal',
+    gpsDmsLabel: 'DMS',
+    gpsAltitudeLabel: 'Altitude',
+    fields: {
+      camera: 'Camera',
+      lens: 'Lens',
+      dateTaken: 'Date Taken',
+      exposureTime: 'Exposure Time',
+      fNumber: 'Aperture',
+      iso: 'ISO',
+      focalLength: 'Focal Length',
+      exposureCompensation: 'Exposure Bias',
+      whiteBalance: 'White Balance',
+      flash: 'Flash',
+      software: 'Software',
+      orientation: 'EXIF Orientation',
+      exifDimensions: 'EXIF Original Size',
+    },
+    focalLength35mm: (focalMm, eqMm) => `${focalMm} mm (${eqMm} mm eq.)`,
+    orientations: {
+      1: '1 · Normal (0°)',
+      2: '2 · Mirror horizontal',
+      3: '3 · Rotate 180°',
+      4: '4 · Mirror vertical',
+      5: '5 · Mirror horizontal & rotate 270° CW',
+      6: '6 · Rotate 90° CW',
+      7: '7 · Mirror horizontal & rotate 90° CW',
+      8: '8 · Rotate 270° CW',
+    },
+    orientationAutoNote: 'auto-oriented in preview',
+    exifPreRotationNote: 'pre-rotation',
+    formatWithDetails: (base, details) =>
+      details.length > 0 ? `${base} (${details.join(', ')})` : base,
+    whiteBalanceValues: {
+      auto: 'Auto',
+      manual: 'Manual',
+      unknown: (raw) => raw,
+    },
+    flashValues: {
+      noFunction: 'No flash function',
+      fired: 'Fired',
+      didNotFire: 'Did not fire',
+      compulsory: 'compulsory',
+      suppressed: 'suppressed',
+      autoMode: 'auto',
+      redEye: 'red-eye reduction',
+      returnDetected: 'return detected',
+      returnNotDetected: 'return not detected',
+    },
   },
   notices: {
     busyExportingAdd: 'Export in progress. Please wait before adding more images.',
@@ -320,6 +456,81 @@ const zh: Messages = {
       '平铺密度自动适配，保留原图分辨率与格式，导出时会清除 EXIF / ICC 元数据。',
     hintBatch:
       '平铺密度自动适配，导出时将逐张触发下载，并清除 EXIF / ICC 元数据。',
+    exportStripBadge: 'Canvas 重编码导出 · 自动清除 EXIF/GPS',
+    verifyCleanSingle: '已校验：导出文件 0 项 EXIF 元数据',
+    verifyCleanBatch: (checkedCount) =>
+      `已校验：全部 ${checkedCount} 张导出文件均含 0 项 EXIF 元数据`,
+    verifyCleanPartial: (checkedCount, totalCount) =>
+      `已校验 ${checkedCount}/${totalCount} 张：导出文件 0 项 EXIF 元数据`,
+    verifyResidual: (count) =>
+      `警告：导出文件中检测到 ${count} 项残留元数据`,
+    verifyUnavailable: '已完成导出（元数据自检跳过）',
+  },
+  exif: {
+    badgeLoading: 'EXIF …',
+    badgeLabel: (count) => `EXIF · ${count}`,
+    badgeAriaLabel: (count) =>
+      count === null
+        ? '查看 EXIF 元数据（读取中）'
+        : `查看 EXIF 元数据（${count} 项）`,
+    panelTitle: 'EXIF 元数据',
+    closePanel: '关闭 EXIF 面板',
+    loading: '正在读取元数据…',
+    empty: '未检测到 EXIF 元数据',
+    emptyHint: '导出时会通过 Canvas 重编码，确保导出图片不含 EXIF / GPS 元数据。',
+    stripNotice: '导出时将通过 Canvas 重编码自动清除 EXIF / GPS 等元数据',
+    gpsSectionTitle: 'GPS 位置信息',
+    gpsLocalOnlyBadge: '仅本地显示 · 导出即移除',
+    gpsNone: 'GPS：未检测到定位信息',
+    gpsDecimalLabel: '十进制坐标',
+    gpsDmsLabel: '度分秒',
+    gpsAltitudeLabel: '海拔',
+    fields: {
+      camera: '相机',
+      lens: '镜头',
+      dateTaken: '拍摄时间',
+      exposureTime: '曝光时间',
+      fNumber: '光圈',
+      iso: 'ISO',
+      focalLength: '焦距',
+      exposureCompensation: '曝光补偿',
+      whiteBalance: '白平衡',
+      flash: '闪光灯',
+      software: '软件',
+      orientation: 'EXIF 方向',
+      exifDimensions: 'EXIF 原始尺寸',
+    },
+    focalLength35mm: (focalMm, eqMm) => `${focalMm} mm（等效 ${eqMm} mm）`,
+    orientations: {
+      1: '1 · 正常（0°）',
+      2: '2 · 水平镜像',
+      3: '3 · 旋转 180°',
+      4: '4 · 垂直镜像',
+      5: '5 · 水平镜像并逆时针旋转 90°',
+      6: '6 · 顺时针旋转 90°',
+      7: '7 · 水平镜像并顺时针旋转 90°',
+      8: '8 · 逆时针旋转 90°',
+    },
+    orientationAutoNote: '预览已自动校正',
+    exifPreRotationNote: 'EXIF 原始像素',
+    formatWithDetails: (base, details) =>
+      details.length > 0 ? `${base}（${details.join('，')}）` : base,
+    whiteBalanceValues: {
+      auto: '自动',
+      manual: '手动',
+      unknown: (raw) => raw,
+    },
+    flashValues: {
+      noFunction: '无闪光功能',
+      fired: '已闪光',
+      didNotFire: '未闪光',
+      compulsory: '强制',
+      suppressed: '强制关闭',
+      autoMode: '自动模式',
+      redEye: '防红眼',
+      returnDetected: '检测到回闪',
+      returnNotDetected: '未检测到回闪',
+    },
   },
   notices: {
     busyExportingAdd: '正在导出图片，请等待导出完成后再添加。',

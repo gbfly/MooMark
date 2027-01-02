@@ -2,10 +2,12 @@ import { describe, expect, it } from 'vitest'
 
 import {
   countExifMetadataFields,
+  countRawExifTags,
   formatDmsCoordinate,
   formatExifFields,
   formatExposureTime,
   readExifFromBlob,
+  summarizeExifTags,
   verifyExportedBlob,
 } from './exif'
 import { MESSAGES } from './i18n'
@@ -238,6 +240,61 @@ function buildPngFromChunks(chunks: Uint8Array[]): Uint8Array<ArrayBuffer> {
   return out
 }
 
+function buildFourTagIfd0TiffPayload(): Uint8Array<ArrayBuffer> {
+  // IFD0-only TIFF with Make, Model, DateTime (0x0132), and Artist (0x013b).
+  const buf = new ArrayBuffer(512)
+  const view = new DataView(buf)
+  const bytes = new Uint8Array(buf)
+
+  let dataCursor = 128
+  function writeAscii(text: string): { offset: number; count: number } {
+    const offset = dataCursor
+    for (let i = 0; i < text.length; i += 1) {
+      bytes[dataCursor++] = text.charCodeAt(i)
+    }
+    bytes[dataCursor++] = 0
+    return { offset, count: text.length + 1 }
+  }
+
+  function writeEntry(
+    offset: number,
+    tag: number,
+    type: number,
+    count: number,
+    valueOrOffset: number,
+  ) {
+    view.setUint16(offset, tag, true)
+    view.setUint16(offset + 2, type, true)
+    view.setUint32(offset + 4, count, true)
+    view.setUint32(offset + 8, valueOrOffset, true)
+  }
+
+  bytes[0] = 0x49
+  bytes[1] = 0x49
+  view.setUint16(2, 42, true)
+  view.setUint32(4, 8, true)
+
+  const make = writeAscii('TestCamera')
+  const model = writeAscii('MooCam X100')
+  const modifyDate = writeAscii('2026:12:31 20:00:00')
+  const artist = writeAscii('Ivan')
+
+  const ifd0Offset = 8
+  view.setUint16(ifd0Offset, 4, true)
+  let p = ifd0Offset + 2
+  writeEntry(p, 0x010f, 2, make.count, make.offset) // Make
+  p += 12
+  writeEntry(p, 0x0110, 2, model.count, model.offset) // Model
+  p += 12
+  writeEntry(p, 0x0132, 2, modifyDate.count, modifyDate.offset) // DateTime -> ModifyDate
+  p += 12
+  writeEntry(p, 0x013b, 2, artist.count, artist.offset) // Artist
+  p += 12
+  view.setUint32(p, 0, true)
+
+  return new Uint8Array(buf, 0, dataCursor)
+}
+
 describe('exif parsing, formatting, and export verification', () => {
   it('parses synthetic JPEG APP1 EXIF + GPS and formats zh/en fields cleanly', async () => {
     const jpegBytes = buildJpegWithApp1(buildSampleTiffPayload())
@@ -246,6 +303,7 @@ describe('exif parsing, formatting, and export verification', () => {
     const summary = await readExifFromBlob(blob, 'image/jpeg')
 
     expect(summary.fieldCount).toBe(14)
+    expect(summary.rawTagCount).toBe(21)
     expect(summary.camera).toBe('Canon EOS R5')
     expect(summary.lens).toBe('RF50mm F1.8 STM')
     expect(summary.dateTaken).toBe('2025-05-01 14:30:05')
@@ -414,5 +472,112 @@ describe('exif parsing, formatting, and export verification', () => {
     expect(await verifyExportedBlob(brokenBlob, 'image/jpeg')).toEqual({
       status: 'unavailable',
     })
+  })
+
+  it('extracts IFD0 ModifyDate (0x0132), Artist, Copyright, and counts 4 raw tags accurately', async () => {
+    const fourTagJpeg = buildJpegWithApp1(buildFourTagIfd0TiffPayload())
+    const blob = new Blob([fourTagJpeg], { type: 'image/jpeg' })
+
+    const summary = await readExifFromBlob(blob, 'image/jpeg')
+    expect(summary.rawTagCount).toBe(4)
+    expect(summary.fieldCount).toBe(3)
+    expect(summary.camera).toBe('TestCamera MooCam X100')
+    expect(summary.dateTaken).toBe('2026-12-31 20:00:00')
+    expect(summary.artist).toBe('Ivan')
+    expect(summary.gps).toBeUndefined()
+
+    const zhFields = formatExifFields(summary, MESSAGES.zh.exif)
+    expect(zhFields).toEqual([
+      { key: 'camera', label: '相机', value: 'TestCamera MooCam X100' },
+      { key: 'dateTaken', label: '拍摄时间', value: '2026-12-31 20:00:00' },
+      { key: 'artist', label: '作者', value: 'Ivan' },
+    ])
+
+    const enFields = formatExifFields(summary, MESSAGES.en.exif)
+    expect(enFields).toEqual([
+      { key: 'camera', label: 'Camera', value: 'TestCamera MooCam X100' },
+      { key: 'dateTaken', label: 'Date Taken', value: '2026-12-31 20:00:00' },
+      { key: 'artist', label: 'Artist', value: 'Ivan' },
+    ])
+  })
+
+  it('handles date fallback chain, cleans Artist/Copyright, and avoids counting derived GPS keys', () => {
+    // Fallback chain: DateTimeOriginal -> CreateDate -> ModifyDate -> DateTime
+    expect(
+      summarizeExifTags({
+        DateTimeOriginal: '  \0 ',
+        CreateDate: '2026:01:02 03:04:05',
+        ModifyDate: '2026:06:07 08:09:10',
+      }).dateTaken,
+    ).toBe('2026-01-02 03:04:05')
+
+    expect(
+      summarizeExifTags({
+        ModifyDate: new Date(2026, 11, 31, 20, 0, 0),
+        DateTime: '2025:01:01 00:00:00',
+      }).dateTaken,
+    ).toBe('2026-12-31 20:00:00')
+
+    expect(
+      summarizeExifTags({
+        DateTime: '2026:12:31 20:00:00',
+      }).dateTaken,
+    ).toBe('2026-12-31 20:00:00')
+
+    // Artist and Copyright sanitization & omission when empty
+    const withAuthorAndCopyright = summarizeExifTags({
+      Artist: '  Ivan\0\0  ',
+      Copyright: '© 2026 MooMark\0Editor\0',
+    })
+    expect(withAuthorAndCopyright.artist).toBe('Ivan')
+    expect(withAuthorAndCopyright.copyright).toBe('© 2026 MooMark Editor')
+    expect(withAuthorAndCopyright.fieldCount).toBe(2)
+
+    const zhAuthorFields = formatExifFields(
+      withAuthorAndCopyright,
+      MESSAGES.zh.exif,
+    )
+    expect(zhAuthorFields.map((item) => item.label)).toEqual(['作者', '版权'])
+
+    const enAuthorFields = formatExifFields(
+      withAuthorAndCopyright,
+      MESSAGES.en.exif,
+    )
+    expect(enAuthorFields.map((item) => item.label)).toEqual([
+      'Artist',
+      'Copyright',
+    ])
+
+    const emptyAuthor = summarizeExifTags({
+      Artist: '   \0\0 ',
+      Copyright: '',
+    })
+    expect(emptyAuthor.artist).toBeUndefined()
+    expect(emptyAuthor.copyright).toBeUndefined()
+    expect(formatExifFields(emptyAuthor, MESSAGES.zh.exif)).toEqual([])
+
+    // Raw tag counting excludes errors, nullish values, and exifr-derived latitude/longitude
+    expect(countRawExifTags(undefined)).toBe(0)
+    expect(countRawExifTags({ errors: ['ignored'] })).toBe(0)
+    expect(
+      countRawExifTags({
+        Make: 'TestCamera',
+        Model: 'MooCam X100',
+        ModifyDate: new Date(2026, 11, 31, 20, 0, 0),
+        Artist: 'Ivan',
+        errors: ['non-tag'],
+        ExtraNull: null,
+      }),
+    ).toBe(4)
+    expect(
+      countRawExifTags({
+        GPSLatitudeRef: 'N',
+        GPSLatitude: [31, 13, 49.5],
+        GPSLongitudeRef: 'E',
+        GPSLongitude: [121, 28, 25.32],
+        latitude: 31.2304166,
+        longitude: 121.4737,
+      }),
+    ).toBe(4)
   })
 })

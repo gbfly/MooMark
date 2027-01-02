@@ -122,4 +122,38 @@ describe('i18n helpers', () => {
     expect(formatWatermarkError(new Error('boom'), MESSAGES.en)).toBe('boom')
     expect(formatWatermarkError('raw error', MESSAGES.zh)).toBe('raw error')
   })
+
+  it('keeps EXIF badge states, counts, GPS warning copy, and strip notice consistent in zh/en', () => {
+    expect(MESSAGES.zh.exif.badgeLoading).toBe('EXIF …')
+    expect(MESSAGES.en.exif.badgeLoading).toBe('EXIF …')
+    expect(MESSAGES.zh.exif.badgePresent).toBe('EXIF')
+    expect(MESSAGES.en.exif.badgePresent).toBe('EXIF')
+    expect(MESSAGES.zh.exif.badgeEmpty).toBe('无 EXIF')
+    expect(MESSAGES.en.exif.badgeEmpty).toBe('No EXIF')
+
+    // Accessibility labels omit numeric field counts
+    expect(MESSAGES.zh.exif.badgeAriaLabel('present', false)).not.toMatch(/\d/)
+    expect(MESSAGES.en.exif.badgeAriaLabel('present', true)).not.toMatch(/\d/)
+    expect(MESSAGES.zh.exif.badgeAriaLabel('empty', false)).not.toMatch(/\d/)
+    expect(MESSAGES.en.exif.badgeAriaLabel('loading', false)).not.toMatch(/\d/)
+
+    // Panel raw tag counter
+    expect(MESSAGES.zh.exif.detectedCount(4)).toBe('检测到 4 项元数据')
+    expect(MESSAGES.en.exif.detectedCount(4)).toBe('4 metadata tags detected')
+    expect(MESSAGES.en.exif.detectedCount(1)).toBe('1 metadata tag detected')
+
+    // Unified strip notice ends with proper punctuation in both languages
+    expect(MESSAGES.zh.exif.stripNotice.endsWith('。')).toBe(true)
+    expect(MESSAGES.en.exif.stripNotice.endsWith('.')).toBe(true)
+
+    // GPS warning copy and new fields
+    expect(MESSAGES.zh.exif.gpsSectionTitle).toContain('GPS')
+    expect(MESSAGES.en.exif.gpsSectionTitle).toContain('GPS')
+    expect(MESSAGES.zh.exif.gpsLocalOnlyBadge).toBeTruthy()
+    expect(MESSAGES.en.exif.gpsLocalOnlyBadge).toBeTruthy()
+    expect(MESSAGES.zh.exif.fields.artist).toBe('作者')
+    expect(MESSAGES.en.exif.fields.artist).toBe('Artist')
+    expect(MESSAGES.zh.exif.fields.copyright).toBe('版权')
+    expect(MESSAGES.en.exif.fields.copyright).toBe('Copyright')
+  })
 })

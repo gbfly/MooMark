@@ -85,6 +85,8 @@ export interface ExifMetadataSummary {
   camera?: string
   lens?: string
   dateTaken?: string
+  artist?: string
+  copyright?: string
   exposureTimeSeconds?: number
   fNumber?: number
   iso?: number
@@ -99,6 +101,7 @@ export interface ExifMetadataSummary {
   exifHeight?: number
   gps?: ExifGpsData
   fieldCount: number
+  rawTagCount: number
 }
 
 export type ExportVerificationResult =
@@ -110,7 +113,7 @@ function cleanString(value: unknown): string | undefined {
   if (typeof value !== 'string') {
     return undefined
   }
-  const trimmed = value.replace(/\0+$/g, '').trim()
+  const trimmed = value.replace(/\0+/g, ' ').trim()
   return trimmed.length > 0 ? trimmed : undefined
 }
 
@@ -147,6 +150,10 @@ function formatDateValue(value: unknown): string | undefined {
   const match = text.match(/^(\d{4}):(\d{2}):(\d{2})[ T](\d{2}:\d{2}:\d{2})/)
   if (match) {
     return `${match[1]}-${match[2]}-${match[3]} ${match[4]}`
+  }
+  const dateOnlyMatch = text.match(/^(\d{4}):(\d{2}):(\d{2})$/)
+  if (dateOnlyMatch) {
+    return `${dateOnlyMatch[1]}-${dateOnlyMatch[2]}-${dateOnlyMatch[3]}`
   }
   return text
 }
@@ -211,16 +218,46 @@ export function formatDmsCoordinate(
   return `${degrees}°${String(minutes).padStart(2, '0')}'${seconds.toFixed(2).padStart(5, '0')}" ${hemisphere}`
 }
 
+const DERIVED_GPS_KEYS = new Set(['latitude', 'longitude'])
+
+export function countRawExifTags(
+  raw: Record<string, unknown> | undefined,
+): number {
+  if (!isPlainRecord(raw)) {
+    return 0
+  }
+
+  const hasRawGpsCoords =
+    raw.GPSLatitude !== undefined || raw.GPSLongitude !== undefined
+  let count = 0
+  for (const [key, value] of Object.entries(raw)) {
+    if (key === 'errors' || value === undefined || value === null) {
+      continue
+    }
+    if (hasRawGpsCoords && DERIVED_GPS_KEYS.has(key)) {
+      continue
+    }
+    count += 1
+  }
+  return count
+}
+
 export function summarizeExifTags(
   raw: Record<string, unknown> | undefined,
 ): ExifMetadataSummary {
   if (!raw || typeof raw !== 'object') {
-    return { fieldCount: 0 }
+    return { fieldCount: 0, rawTagCount: 0 }
   }
 
   const camera = combineCameraName(cleanString(raw.Make), cleanString(raw.Model))
   const lens = cleanString(raw.LensModel) ?? cleanString(raw.Lens)
-  const dateTaken = formatDateValue(raw.DateTimeOriginal ?? raw.CreateDate)
+  const dateTaken =
+    formatDateValue(raw.DateTimeOriginal) ??
+    formatDateValue(raw.CreateDate) ??
+    formatDateValue(raw.ModifyDate) ??
+    formatDateValue(raw.DateTime)
+  const artist = cleanString(raw.Artist) ?? cleanString(raw.XPAuthor)
+  const copyright = cleanString(raw.Copyright)
 
   const exposureRaw = toFiniteNumber(raw.ExposureTime)
   const exposureTimeSeconds =
@@ -303,6 +340,8 @@ export function summarizeExifTags(
   if (camera) fieldCount += 1
   if (lens) fieldCount += 1
   if (dateTaken) fieldCount += 1
+  if (artist) fieldCount += 1
+  if (copyright) fieldCount += 1
   if (exposureTimeSeconds !== undefined) fieldCount += 1
   if (fNumber !== undefined) fieldCount += 1
   if (iso !== undefined) fieldCount += 1
@@ -315,10 +354,14 @@ export function summarizeExifTags(
   if (exifWidth !== undefined && exifHeight !== undefined) fieldCount += 1
   if (gps) fieldCount += 1
 
+  const rawTagCount = countRawExifTags(raw)
+
   return {
     camera,
     lens,
     dateTaken,
+    artist,
+    copyright,
     exposureTimeSeconds,
     fNumber,
     iso,
@@ -333,6 +376,7 @@ export function summarizeExifTags(
     exifHeight,
     gps,
     fieldCount,
+    rawTagCount,
   }
 }
 
@@ -490,12 +534,12 @@ export async function readExifFromBlob(
   try {
     const resolved = await resolveInputForExifr(blob, mimeType)
     if (resolved.skip) {
-      return { fieldCount: 0 }
+      return { fieldCount: 0, rawTagCount: 0 }
     }
     const raw = await runExifr(resolved.input, INSPECT_OPTIONS)
     return summarizeExifTags(raw)
   } catch {
-    return { fieldCount: 0 }
+    return { fieldCount: 0, rawTagCount: 0 }
   }
 }
 
@@ -588,6 +632,12 @@ export function formatExifFields(
   }
   if (summary.dateTaken) {
     items.push({ key: 'dateTaken', label: labels.dateTaken, value: summary.dateTaken })
+  }
+  if (summary.artist) {
+    items.push({ key: 'artist', label: labels.artist, value: summary.artist })
+  }
+  if (summary.copyright) {
+    items.push({ key: 'copyright', label: labels.copyright, value: summary.copyright })
   }
   if (summary.exposureTimeSeconds !== undefined) {
     items.push({

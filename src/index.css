@@ -66,6 +66,16 @@
   --err-text: #9d3a2b;
   --info-text: #2f568f;
 
+  /* GPS privacy warning semantic palette (distinct from coral --accent, >= 4.5:1 AA) */
+  --gps-warn-bg-top: #fef2f2;
+  --gps-warn-bg-bottom: #fbe4e4;
+  --gps-warn-pill-bg: #fee2e2;
+  --gps-warn-border: rgba(185, 28, 28, 0.28);
+  --gps-warn-accent: #dc2626;
+  --gps-warn-ring: rgba(220, 38, 38, 0.18);
+  --gps-warn-text: #991b1b;
+  --gps-warn-muted: #6b3033;
+
   /* Radii */
   --radius-sm: 12px;
   --radius-md: 18px;
@@ -205,6 +215,16 @@
   --ok-text: #6ee7c8;
   --err-text: #ff9e8b;
   --info-text: #8fb8ee;
+
+  /* GPS privacy warning semantic palette (distinct from coral --accent, >= 4.5:1 AA) */
+  --gps-warn-bg-top: #341b1e;
+  --gps-warn-bg-bottom: #281417;
+  --gps-warn-pill-bg: #4b1d22;
+  --gps-warn-border: rgba(248, 113, 113, 0.42);
+  --gps-warn-accent: #f87171;
+  --gps-warn-ring: rgba(248, 113, 113, 0.24);
+  --gps-warn-text: #fecaca;
+  --gps-warn-muted: #e5b3b3;
 
   --shadow-raised-sm:
     4px 5px 10px rgba(6, 10, 17, 0.72),

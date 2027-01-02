@@ -214,6 +214,16 @@ function App() {
     ? (exifById[currentImage.id] ?? null)
     : null
   const isExifLoading = Boolean(currentImage && currentExifSummary === null)
+  const hasExifData = Boolean(
+    currentExifSummary &&
+      (currentExifSummary.rawTagCount > 0 || currentExifSummary.fieldCount > 0),
+  )
+  const hasExifGps = Boolean(currentExifSummary?.gps)
+  const exifBadgeState: 'loading' | 'empty' | 'present' = isExifLoading
+    ? 'loading'
+    : hasExifData
+      ? 'present'
+      : 'empty'
   const isBusy = isImporting || exportProgress.running
 
   useEffect(() => {
@@ -1140,22 +1150,38 @@ function App() {
                   </span>
                   <button
                     type="button"
-                    className={`exif-trigger ${exifPanelOpen ? 'exif-trigger-open' : ''} ${currentExifSummary && currentExifSummary.fieldCount > 0 ? 'exif-trigger-has-data' : ''}`}
+                    className={`exif-trigger ${exifPanelOpen ? 'exif-trigger-open' : ''} ${exifBadgeState === 'present' ? 'exif-trigger-has-data' : exifBadgeState === 'empty' ? 'exif-trigger-empty' : ''} ${hasExifGps ? 'exif-trigger-has-gps' : ''}`}
                     data-testid="exif-trigger"
                     aria-expanded={exifPanelOpen}
-                    aria-label={t.exif.badgeAriaLabel(
-                      isExifLoading ? null : (currentExifSummary?.fieldCount ?? 0),
-                    )}
+                    aria-label={t.exif.badgeAriaLabel(exifBadgeState, hasExifGps)}
                     onClick={() => setExifPanelOpen((open) => !open)}
                   >
                     <span className="exif-trigger-dot" aria-hidden="true" />
                     <span>
-                      {isExifLoading
+                      {exifBadgeState === 'loading'
                         ? t.exif.badgeLoading
-                        : t.exif.badgeLabel(
-                            currentExifSummary?.fieldCount ?? 0,
-                          )}
+                        : exifBadgeState === 'present'
+                          ? t.exif.badgePresent
+                          : t.exif.badgeEmpty}
                     </span>
+                    {exifBadgeState === 'present' && hasExifGps ? (
+                      <span className="exif-trigger-gps" aria-hidden="true">
+                        <svg
+                          width="11"
+                          height="11"
+                          viewBox="0 0 24 24"
+                          fill="none"
+                          stroke="currentColor"
+                          strokeWidth="2.4"
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                        >
+                          <path d="M12 21s-6-5.33-6-10a6 6 0 1 1 12 0c0 4.67-6 10-6 10Z" />
+                          <circle cx="12" cy="11" r="2.2" />
+                        </svg>
+                        <span>{t.exif.badgeGpsTag}</span>
+                      </span>
+                    ) : null}
                   </button>
                 </div>
               </div>

@@ -92,14 +92,18 @@ export interface Messages {
   }
   exif: {
     badgeLoading: string
-    badgeLabel: (count: number) => string
-    badgeAriaLabel: (count: number | null) => string
+    badgePresent: string
+    badgeEmpty: string
+    badgeGpsTag: string
+    badgeAriaLabel: (state: 'loading' | 'empty' | 'present', hasGps: boolean) => string
     panelTitle: string
+    detectedCount: (count: number) => string
     closePanel: string
     loading: string
     empty: string
-    emptyHint: string
     stripNotice: string
+    unlistedNote: string
+    unlistedOnlyNote: string
     gpsSectionTitle: string
     gpsLocalOnlyBadge: string
     gpsNone: string
@@ -110,6 +114,8 @@ export interface Messages {
       camera: string
       lens: string
       dateTaken: string
+      artist: string
+      copyright: string
       exposureTime: string
       fNumber: string
       iso: string
@@ -262,20 +268,33 @@ const en: Messages = {
   },
   exif: {
     badgeLoading: 'EXIF …',
-    badgeLabel: (count) => `EXIF · ${count}`,
-    badgeAriaLabel: (count) =>
-      count === null
-        ? 'Inspect EXIF metadata (loading)'
-        : `Inspect EXIF metadata (${count} items)`,
+    badgePresent: 'EXIF',
+    badgeEmpty: 'No EXIF',
+    badgeGpsTag: 'GPS',
+    badgeAriaLabel: (state, hasGps) => {
+      if (state === 'loading') {
+        return 'Inspect EXIF metadata (loading)'
+      }
+      if (state === 'empty') {
+        return 'Inspect EXIF metadata (no EXIF detected)'
+      }
+      return hasGps
+        ? 'Inspect EXIF metadata (EXIF detected, includes GPS location)'
+        : 'Inspect EXIF metadata (EXIF detected)'
+    },
     panelTitle: 'EXIF Metadata',
+    detectedCount: (count) =>
+      `${count} metadata ${count === 1 ? 'tag' : 'tags'} detected`,
     closePanel: 'Close EXIF panel',
     loading: 'Reading metadata…',
     empty: 'No EXIF metadata detected',
-    emptyHint:
-      'Canvas re-encoding on export guarantees no EXIF / GPS metadata remains.',
     stripNotice:
-      'EXIF / GPS metadata is automatically stripped via Canvas re-encoding on export',
-    gpsSectionTitle: 'GPS Location',
+      'EXIF / GPS metadata is automatically stripped via Canvas re-encoding on export.',
+    unlistedNote:
+      'Key fields are shown above (e.g. Make & Model combined); any remaining raw tags are also stripped automatically on export.',
+    unlistedOnlyNote:
+      'Only non-summary raw metadata tags were found (such as resolution or vendor tags); they are also stripped automatically on export.',
+    gpsSectionTitle: 'Contains GPS Location',
     gpsLocalOnlyBadge: 'Local only · Stripped on export',
     gpsNone: 'GPS: No location detected',
     gpsDecimalLabel: 'Decimal',
@@ -285,6 +304,8 @@ const en: Messages = {
       camera: 'Camera',
       lens: 'Lens',
       dateTaken: 'Date Taken',
+      artist: 'Artist',
+      copyright: 'Copyright',
       exposureTime: 'Exposure Time',
       fNumber: 'Aperture',
       iso: 'ISO',
@@ -468,19 +489,32 @@ const zh: Messages = {
   },
   exif: {
     badgeLoading: 'EXIF …',
-    badgeLabel: (count) => `EXIF · ${count}`,
-    badgeAriaLabel: (count) =>
-      count === null
-        ? '查看 EXIF 元数据（读取中）'
-        : `查看 EXIF 元数据（${count} 项）`,
+    badgePresent: 'EXIF',
+    badgeEmpty: '无 EXIF',
+    badgeGpsTag: 'GPS',
+    badgeAriaLabel: (state, hasGps) => {
+      if (state === 'loading') {
+        return '查看 EXIF 元数据（读取中）'
+      }
+      if (state === 'empty') {
+        return '查看 EXIF 元数据（无 EXIF）'
+      }
+      return hasGps
+        ? '查看 EXIF 元数据（含 EXIF 及 GPS 位置信息）'
+        : '查看 EXIF 元数据（含 EXIF）'
+    },
     panelTitle: 'EXIF 元数据',
+    detectedCount: (count) => `检测到 ${count} 项元数据`,
     closePanel: '关闭 EXIF 面板',
     loading: '正在读取元数据…',
     empty: '未检测到 EXIF 元数据',
-    emptyHint: '导出时会通过 Canvas 重编码，确保导出图片不含 EXIF / GPS 元数据。',
-    stripNotice: '导出时将通过 Canvas 重编码自动清除 EXIF / GPS 等元数据',
-    gpsSectionTitle: 'GPS 位置信息',
-    gpsLocalOnlyBadge: '仅本地显示 · 导出即移除',
+    stripNotice: '导出时将通过 Canvas 重编码自动清除 EXIF / GPS 等元数据。',
+    unlistedNote:
+      '以上为合并或精简后的主要字段，其余未列出的原始元数据标签同样会在导出时自动清除。',
+    unlistedOnlyNote:
+      '仅检测到非摘要类原始元数据标签（如分辨率或厂商参数），导出时同样会自动清除。',
+    gpsSectionTitle: '含 GPS 位置信息',
+    gpsLocalOnlyBadge: '仅本地显示 · 导出即清除',
     gpsNone: 'GPS：未检测到定位信息',
     gpsDecimalLabel: '十进制坐标',
     gpsDmsLabel: '度分秒',
@@ -489,6 +523,8 @@ const zh: Messages = {
       camera: '相机',
       lens: '镜头',
       dateTaken: '拍摄时间',
+      artist: '作者',
+      copyright: '版权',
       exposureTime: '曝光时间',
       fNumber: '光圈',
       iso: 'ISO',

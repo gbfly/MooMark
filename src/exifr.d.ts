@@ -15,6 +15,7 @@ declare module 'exifr/src/segment-parsers/iptc.mjs' {}
 declare module 'exifr/src/dicts/tiff-ifd0-keys.mjs' {}
 declare module 'exifr/src/dicts/tiff-exif-keys.mjs' {}
 declare module 'exifr/src/dicts/tiff-gps-keys.mjs' {}
+declare module 'exifr/src/dicts/iptc-keys.mjs' {}
 declare module 'exifr/src/dicts/tiff-ifd0-values.mjs' {}
 declare module 'exifr/src/dicts/tiff-exif-values.mjs' {}
 declare module 'exifr/src/dicts/tiff-revivers.mjs' {}

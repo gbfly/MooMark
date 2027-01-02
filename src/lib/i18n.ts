@@ -116,6 +116,8 @@ export interface Messages {
       dateTaken: string
       artist: string
       copyright: string
+      location: string
+      description: string
       exposureTime: string
       fNumber: string
       iso: string
@@ -253,47 +255,47 @@ const en: Messages = {
     exporting: (current, total) => `Processing ${current}/${total}`,
     cancelExport: 'Cancel export',
     hintSingle:
-      'Tiling adapts automatically. Original resolution and format are preserved; EXIF / ICC metadata is stripped on export.',
+      'Tiling adapts automatically. Original resolution and format are preserved; EXIF / XMP / IPTC / ICC metadata is stripped on export.',
     hintBatch:
-      'Tiling adapts automatically. Exports trigger sequential downloads and strip EXIF / ICC metadata.',
-    exportStripBadge: 'Canvas re-encoding · Auto-strips EXIF / GPS',
-    verifyCleanSingle: 'Verified: 0 EXIF metadata fields in exported file',
+      'Tiling adapts automatically. Exports trigger sequential downloads and strip EXIF / XMP / IPTC / ICC metadata.',
+    exportStripBadge: 'Canvas re-encoding · Strips EXIF / GPS / XMP / IPTC',
+    verifyCleanSingle: 'Verified: 0 metadata fields in exported file',
     verifyCleanBatch: (checkedCount) =>
-      `Verified: 0 EXIF metadata fields across all ${checkedCount} exported files`,
+      `Verified: 0 metadata fields across all ${checkedCount} exported files`,
     verifyCleanPartial: (checkedCount, totalCount) =>
-      `Verified ${checkedCount}/${totalCount} files: 0 EXIF metadata fields`,
+      `Verified ${checkedCount}/${totalCount} files: 0 metadata fields`,
     verifyResidual: (count) =>
       `Warning: detected ${count} residual metadata ${count === 1 ? 'field' : 'fields'} in exported file`,
     verifyUnavailable: 'Export complete (metadata verification skipped)',
   },
   exif: {
-    badgeLoading: 'EXIF …',
-    badgePresent: 'EXIF',
-    badgeEmpty: 'No EXIF',
+    badgeLoading: 'Metadata …',
+    badgePresent: 'Metadata',
+    badgeEmpty: 'No metadata',
     badgeGpsTag: 'GPS',
     badgeAriaLabel: (state, hasGps) => {
       if (state === 'loading') {
-        return 'Inspect EXIF metadata (loading)'
+        return 'Inspect image metadata (loading)'
       }
       if (state === 'empty') {
-        return 'Inspect EXIF metadata (no EXIF detected)'
+        return 'Inspect image metadata (no metadata detected)'
       }
       return hasGps
-        ? 'Inspect EXIF metadata (EXIF detected, includes GPS location)'
-        : 'Inspect EXIF metadata (EXIF detected)'
+        ? 'Inspect image metadata (metadata detected, includes GPS location)'
+        : 'Inspect image metadata (metadata detected)'
     },
-    panelTitle: 'EXIF Metadata',
+    panelTitle: 'Image Metadata',
     detectedCount: (count) =>
       `${count} metadata ${count === 1 ? 'tag' : 'tags'} detected`,
-    closePanel: 'Close EXIF panel',
+    closePanel: 'Close metadata panel',
     loading: 'Reading metadata…',
-    empty: 'No EXIF metadata detected',
+    empty: 'No image metadata detected',
     stripNotice:
-      'EXIF / GPS metadata is automatically stripped via Canvas re-encoding on export.',
+      'EXIF / GPS / XMP / IPTC and text metadata are automatically stripped via Canvas re-encoding on export.',
     unlistedNote:
       'Key fields are shown above (e.g. Make & Model combined); any remaining raw tags are also stripped automatically on export.',
     unlistedOnlyNote:
-      'Only non-summary raw metadata tags were found (such as resolution or vendor tags); they are also stripped automatically on export.',
+      'Only non-summary raw metadata tags were found (such as resolution, vendor, or text tags); they are also stripped automatically on export.',
     gpsSectionTitle: 'Contains GPS Location',
     gpsLocalOnlyBadge: 'Local only · Stripped on export',
     gpsNone: 'GPS: No location detected',
@@ -306,6 +308,8 @@ const en: Messages = {
       dateTaken: 'Date Taken',
       artist: 'Artist',
       copyright: 'Copyright',
+      location: 'Location',
+      description: 'Description',
       exposureTime: 'Exposure Time',
       fNumber: 'Aperture',
       iso: 'ISO',
@@ -474,45 +478,45 @@ const zh: Messages = {
     exporting: (current, total) => `处理中 ${current}/${total}`,
     cancelExport: '取消导出',
     hintSingle:
-      '平铺密度自动适配，保留原图分辨率与格式，导出时会清除 EXIF / ICC 元数据。',
+      '平铺密度自动适配，保留原图分辨率与格式，导出时会清除 EXIF / XMP / IPTC / ICC 等元数据。',
     hintBatch:
-      '平铺密度自动适配，导出时将逐张触发下载，并清除 EXIF / ICC 元数据。',
-    exportStripBadge: 'Canvas 重编码导出 · 自动清除 EXIF/GPS',
-    verifyCleanSingle: '已校验：导出文件 0 项 EXIF 元数据',
+      '平铺密度自动适配，导出时将逐张触发下载，并清除 EXIF / XMP / IPTC / ICC 等元数据。',
+    exportStripBadge: 'Canvas 重编码导出 · 自动清除 EXIF/GPS/XMP/IPTC',
+    verifyCleanSingle: '已校验：导出文件 0 项元数据',
     verifyCleanBatch: (checkedCount) =>
-      `已校验：全部 ${checkedCount} 张导出文件均含 0 项 EXIF 元数据`,
+      `已校验：全部 ${checkedCount} 张导出文件均含 0 项元数据`,
     verifyCleanPartial: (checkedCount, totalCount) =>
-      `已校验 ${checkedCount}/${totalCount} 张：导出文件 0 项 EXIF 元数据`,
+      `已校验 ${checkedCount}/${totalCount} 张：导出文件 0 项元数据`,
     verifyResidual: (count) =>
       `警告：导出文件中检测到 ${count} 项残留元数据`,
     verifyUnavailable: '已完成导出（元数据自检跳过）',
   },
   exif: {
-    badgeLoading: 'EXIF …',
-    badgePresent: 'EXIF',
-    badgeEmpty: '无 EXIF',
+    badgeLoading: '元数据 …',
+    badgePresent: '含元数据',
+    badgeEmpty: '无元数据',
     badgeGpsTag: 'GPS',
     badgeAriaLabel: (state, hasGps) => {
       if (state === 'loading') {
-        return '查看 EXIF 元数据（读取中）'
+        return '查看图片元数据（读取中）'
       }
       if (state === 'empty') {
-        return '查看 EXIF 元数据（无 EXIF）'
+        return '查看图片元数据（无元数据）'
       }
       return hasGps
-        ? '查看 EXIF 元数据（含 EXIF 及 GPS 位置信息）'
-        : '查看 EXIF 元数据（含 EXIF）'
+        ? '查看图片元数据（含元数据及 GPS 位置信息）'
+        : '查看图片元数据（含元数据）'
     },
-    panelTitle: 'EXIF 元数据',
+    panelTitle: '图片元数据',
     detectedCount: (count) => `检测到 ${count} 项元数据`,
-    closePanel: '关闭 EXIF 面板',
+    closePanel: '关闭元数据面板',
     loading: '正在读取元数据…',
-    empty: '未检测到 EXIF 元数据',
-    stripNotice: '导出时将通过 Canvas 重编码自动清除 EXIF / GPS 等元数据。',
+    empty: '未检测到图片元数据',
+    stripNotice: '导出时将通过 Canvas 重编码自动清除 EXIF / GPS / XMP / IPTC 等元数据。',
     unlistedNote:
       '以上为合并或精简后的主要字段，其余未列出的原始元数据标签同样会在导出时自动清除。',
     unlistedOnlyNote:
-      '仅检测到非摘要类原始元数据标签（如分辨率或厂商参数），导出时同样会自动清除。',
+      '仅检测到非摘要类原始元数据标签（如分辨率、软件或文本标记），导出时同样会自动清除。',
     gpsSectionTitle: '含 GPS 位置信息',
     gpsLocalOnlyBadge: '仅本地显示 · 导出即清除',
     gpsNone: 'GPS：未检测到定位信息',
@@ -525,6 +529,8 @@ const zh: Messages = {
       dateTaken: '拍摄时间',
       artist: '作者',
       copyright: '版权',
+      location: '地点',
+      description: '描述 / 备注',
       exposureTime: '曝光时间',
       fNumber: '光圈',
       iso: 'ISO',

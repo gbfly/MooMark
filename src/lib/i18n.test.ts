@@ -123,13 +123,15 @@ describe('i18n helpers', () => {
     expect(formatWatermarkError('raw error', MESSAGES.zh)).toBe('raw error')
   })
 
-  it('keeps EXIF badge states, counts, GPS warning copy, and strip notice consistent in zh/en', () => {
-    expect(MESSAGES.zh.exif.badgeLoading).toBe('EXIF …')
-    expect(MESSAGES.en.exif.badgeLoading).toBe('EXIF …')
-    expect(MESSAGES.zh.exif.badgePresent).toBe('EXIF')
-    expect(MESSAGES.en.exif.badgePresent).toBe('EXIF')
-    expect(MESSAGES.zh.exif.badgeEmpty).toBe('无 EXIF')
-    expect(MESSAGES.en.exif.badgeEmpty).toBe('No EXIF')
+  it('keeps metadata badge states, counts, GPS warning copy, and strip notice consistent in zh/en', () => {
+    expect(MESSAGES.zh.exif.badgeLoading).toBe('元数据 …')
+    expect(MESSAGES.en.exif.badgeLoading).toBe('Metadata …')
+    expect(MESSAGES.zh.exif.badgePresent).toBe('含元数据')
+    expect(MESSAGES.en.exif.badgePresent).toBe('Metadata')
+    expect(MESSAGES.zh.exif.badgeEmpty).toBe('无元数据')
+    expect(MESSAGES.en.exif.badgeEmpty).toBe('No metadata')
+    expect(MESSAGES.zh.exif.panelTitle).toBe('图片元数据')
+    expect(MESSAGES.en.exif.panelTitle).toBe('Image Metadata')
 
     // Accessibility labels omit numeric field counts
     expect(MESSAGES.zh.exif.badgeAriaLabel('present', false)).not.toMatch(/\d/)
@@ -142,9 +144,17 @@ describe('i18n helpers', () => {
     expect(MESSAGES.en.exif.detectedCount(4)).toBe('4 metadata tags detected')
     expect(MESSAGES.en.exif.detectedCount(1)).toBe('1 metadata tag detected')
 
-    // Unified strip notice ends with proper punctuation in both languages
+    // Unified strip notice mentions EXIF/GPS/XMP/IPTC and ends with proper punctuation
+    expect(MESSAGES.zh.exif.stripNotice).toContain('EXIF')
+    expect(MESSAGES.zh.exif.stripNotice).toContain('XMP')
+    expect(MESSAGES.zh.exif.stripNotice).toContain('IPTC')
     expect(MESSAGES.zh.exif.stripNotice.endsWith('。')).toBe(true)
+    expect(MESSAGES.en.exif.stripNotice).toContain('EXIF')
+    expect(MESSAGES.en.exif.stripNotice).toContain('XMP')
+    expect(MESSAGES.en.exif.stripNotice).toContain('IPTC')
     expect(MESSAGES.en.exif.stripNotice.endsWith('.')).toBe(true)
+    expect(MESSAGES.zh.controls.verifyCleanSingle).toContain('0 项元数据')
+    expect(MESSAGES.en.controls.verifyCleanSingle).toContain('0 metadata fields')
 
     // GPS warning copy and new fields
     expect(MESSAGES.zh.exif.gpsSectionTitle).toContain('GPS')
@@ -155,5 +165,9 @@ describe('i18n helpers', () => {
     expect(MESSAGES.en.exif.fields.artist).toBe('Artist')
     expect(MESSAGES.zh.exif.fields.copyright).toBe('版权')
     expect(MESSAGES.en.exif.fields.copyright).toBe('Copyright')
+    expect(MESSAGES.zh.exif.fields.location).toBe('地点')
+    expect(MESSAGES.en.exif.fields.location).toBe('Location')
+    expect(MESSAGES.zh.exif.fields.description).toBe('描述 / 备注')
+    expect(MESSAGES.en.exif.fields.description).toBe('Description')
   })
 })

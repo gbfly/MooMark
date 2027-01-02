@@ -1,3 +1,4 @@
+import { deflateSync } from 'node:zlib'
 import { describe, expect, it } from 'vitest'
 
 import {
@@ -6,6 +7,7 @@ import {
   formatDmsCoordinate,
   formatExifFields,
   formatExposureTime,
+  parseGpsCoordinateValue,
   readExifFromBlob,
   summarizeExifTags,
   verifyExportedBlob,
@@ -189,21 +191,123 @@ function buildSampleTiffPayload(): Uint8Array<ArrayBuffer> {
   return new Uint8Array(buf, 0, dataCursor)
 }
 
-function buildJpegWithApp1(tiffPayload: Uint8Array): Uint8Array<ArrayBuffer> {
-  const exifHeader = new Uint8Array([0x45, 0x78, 0x69, 0x66, 0x00, 0x00]) // Exif\0\0
-  const segmentLength = 2 + exifHeader.length + tiffPayload.length
-  const out = new Uint8Array(2 + 2 + segmentLength + 2)
+function buildJpegFromSegments(segments: Uint8Array[]): Uint8Array<ArrayBuffer> {
+  const total = 2 + segments.reduce((sum, seg) => sum + seg.length, 0) + 2
+  const out = new Uint8Array(total)
   out[0] = 0xff
   out[1] = 0xd8
-  out[2] = 0xff
-  out[3] = 0xe1
-  out[4] = (segmentLength >> 8) & 0xff
-  out[5] = segmentLength & 0xff
-  out.set(exifHeader, 6)
-  out.set(tiffPayload, 6 + exifHeader.length)
-  out[out.length - 2] = 0xff
-  out[out.length - 1] = 0xd9
+  let cursor = 2
+  for (const seg of segments) {
+    out.set(seg, cursor)
+    cursor += seg.length
+  }
+  out[cursor] = 0xff
+  out[cursor + 1] = 0xd9
   return out
+}
+
+function makeJpegApp1ExifSegment(tiffPayload: Uint8Array): Uint8Array<ArrayBuffer> {
+  const exifHeader = new Uint8Array([0x45, 0x78, 0x69, 0x66, 0x00, 0x00]) // Exif\0\0
+  const segmentLength = 2 + exifHeader.length + tiffPayload.length
+  const seg = new Uint8Array(2 + segmentLength)
+  seg[0] = 0xff
+  seg[1] = 0xe1
+  seg[2] = (segmentLength >> 8) & 0xff
+  seg[3] = segmentLength & 0xff
+  seg.set(exifHeader, 4)
+  seg.set(tiffPayload, 4 + exifHeader.length)
+  return seg
+}
+
+function makeJpegApp1XmpSegment(xmpXml: string): Uint8Array<ArrayBuffer> {
+  const xmpHeader = new TextEncoder().encode('http://ns.adobe.com/xap/1.0/\0')
+  const xmpBody = new TextEncoder().encode(xmpXml)
+  const segmentLength = 2 + xmpHeader.length + xmpBody.length
+  const seg = new Uint8Array(2 + segmentLength)
+  seg[0] = 0xff
+  seg[1] = 0xe1
+  seg[2] = (segmentLength >> 8) & 0xff
+  seg[3] = segmentLength & 0xff
+  seg.set(xmpHeader, 4)
+  seg.set(xmpBody, 4 + xmpHeader.length)
+  return seg
+}
+
+function makeJpegApp13IptcSegment(
+  records: Array<[number, string]>,
+): Uint8Array<ArrayBuffer> {
+  const psHeader = new TextEncoder().encode('Photoshop 3.0\0')
+  const bimHeader = new TextEncoder().encode('8BIM')
+  const datasetBytes: number[] = []
+  for (const [tag, value] of records) {
+    const encoded = new TextEncoder().encode(value)
+    datasetBytes.push(
+      0x1c,
+      0x02,
+      tag & 0xff,
+      (encoded.length >> 8) & 0xff,
+      encoded.length & 0xff,
+      ...encoded,
+    )
+  }
+  const paddedIptc =
+    datasetBytes.length % 2 === 1 ? [...datasetBytes, 0] : datasetBytes
+  const resource = new Uint8Array(12 + paddedIptc.length)
+  resource.set(bimHeader, 0)
+  resource[4] = 0x04
+  resource[5] = 0x04
+  resource[6] = 0
+  resource[7] = 0
+  const view = new DataView(resource.buffer)
+  view.setUint32(8, datasetBytes.length, false)
+  resource.set(paddedIptc, 12)
+
+  const segmentLength = 2 + psHeader.length + resource.length
+  const seg = new Uint8Array(2 + segmentLength)
+  seg[0] = 0xff
+  seg[1] = 0xed
+  seg[2] = (segmentLength >> 8) & 0xff
+  seg[3] = segmentLength & 0xff
+  seg.set(psHeader, 4)
+  seg.set(resource, 4 + psHeader.length)
+  return seg
+}
+
+function buildJpegWithApp1(tiffPayload: Uint8Array): Uint8Array<ArrayBuffer> {
+  return buildJpegFromSegments([makeJpegApp1ExifSegment(tiffPayload)])
+}
+
+function makePngItxtChunk(
+  keyword: string,
+  text: string,
+  compressed = false,
+): Uint8Array<ArrayBuffer> {
+  const kwBytes = new TextEncoder().encode(keyword)
+  const rawTextBytes = new TextEncoder().encode(text)
+  const payloadText = compressed
+    ? new Uint8Array(deflateSync(rawTextBytes))
+    : rawTextBytes
+  const data = new Uint8Array(kwBytes.length + 5 + payloadText.length)
+  data.set(kwBytes, 0)
+  let pos = kwBytes.length
+  data[pos++] = 0 // keyword null
+  data[pos++] = compressed ? 1 : 0
+  data[pos++] = 0 // deflate compression method
+  data[pos++] = 0 // language tag null
+  data[pos++] = 0 // translated keyword null
+  data.set(payloadText, pos)
+  return makePngChunk('iTXt', data)
+}
+
+function makePngZtxtChunk(keyword: string, text: string): Uint8Array<ArrayBuffer> {
+  const kwBytes = new TextEncoder().encode(keyword)
+  const compressed = new Uint8Array(deflateSync(new TextEncoder().encode(text)))
+  const data = new Uint8Array(kwBytes.length + 2 + compressed.length)
+  data.set(kwBytes, 0)
+  data[kwBytes.length] = 0
+  data[kwBytes.length + 1] = 0
+  data.set(compressed, kwBytes.length + 2)
+  return makePngChunk('zTXt', data)
 }
 
 function makePngChunk(type: string, data: Uint8Array): Uint8Array<ArrayBuffer> {
@@ -349,14 +453,21 @@ describe('exif parsing, formatting, and export verification', () => {
     expect(enByKey.exifDimensions.value).toBe('4000 × 3000 (pre-rotation)')
   })
 
-  it('handles PNG eXIf chunks even after large IDAT and treats tEXt-only PNG as empty EXIF', async () => {
+  it('handles PNG eXIf chunks even after large IDAT and extracts PNG tEXt metadata without IHDR pollution', async () => {
     const fakeIdat = makePngChunk('IDAT', new Uint8Array(128 * 1024))
-    const textData = new TextEncoder().encode('Software\0MooMarkTest')
-    const textChunk = makePngChunk('tEXt', textData)
+    const textAuthor = makePngChunk('tEXt', new TextEncoder().encode('Author\0Alice'))
+    const textTime = makePngChunk(
+      'tEXt',
+      new TextEncoder().encode('Creation Time\u00002026-12-30T10:20:30+08:00'),
+    )
+    const textSoftware = makePngChunk(
+      'tEXt',
+      new TextEncoder().encode('Software\0MooMark Studio'),
+    )
     const exifChunk = makePngChunk('eXIf', buildSampleTiffPayload())
 
     const pngWithExif = new Blob(
-      [buildPngFromChunks([textChunk, fakeIdat, exifChunk])],
+      [buildPngFromChunks([textSoftware, fakeIdat, exifChunk])],
       { type: 'image/png' },
     )
     const exifSummary = await readExifFromBlob(pngWithExif, 'image/png')
@@ -365,11 +476,244 @@ describe('exif parsing, formatting, and export verification', () => {
     expect(exifSummary.gps?.latitude).toBeCloseTo(31.2304166, 5)
 
     const pngTextOnly = new Blob(
-      [buildPngFromChunks([textChunk, fakeIdat])],
+      [buildPngFromChunks([textAuthor, textTime, textSoftware, fakeIdat])],
       { type: 'image/png' },
     )
     const textOnlySummary = await readExifFromBlob(pngTextOnly, 'image/png')
-    expect(textOnlySummary.fieldCount).toBe(0)
+    expect(textOnlySummary.rawTagCount).toBe(3)
+    expect(textOnlySummary.fieldCount).toBe(3)
+    expect(textOnlySummary.artist).toBe('Alice')
+    expect(textOnlySummary.dateTaken).toBe('2026-12-30 10:20:30')
+    expect(textOnlySummary.software).toBe('MooMark Studio')
+    expect(textOnlySummary.exifWidth).toBeUndefined()
+    expect(textOnlySummary.exifHeight).toBeUndefined()
+    expect(textOnlySummary.gps).toBeUndefined()
+  })
+
+  it('extracts XMP-only JPEG fields, ISO CreateDate, rdf:Alt rights, and XMP GPS coordinates', async () => {
+    const xmpXml = `<?xpacket begin="\uFEFF" id="W5M0MpCehiHzreSzNTczkc9d"?>
+<x:xmpmeta xmlns:x="adobe:ns:meta/">
+  <rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
+    <rdf:Description rdf:about=""
+      xmlns:dc="http://purl.org/dc/elements/1.1/"
+      xmlns:xmp="http://ns.adobe.com/xap/1.0/"
+      xmlns:tiff="http://ns.adobe.com/tiff/1.0/"
+      xmlns:exif="http://ns.adobe.com/exif/1.0/"
+      xmlns:photoshop="http://ns.adobe.com/photoshop/1.0/"
+      xmp:CreatorTool="Adobe Lightroom Classic 14.0"
+      xmp:CreateDate="2026-12-30T10:20:30+08:00"
+      tiff:Make="Sony"
+      tiff:Model="ILCE-7M4"
+      photoshop:City="Shanghai"
+      exif:GPSLatitude="31,13.0N"
+      exif:GPSLongitude="121,28.0E">
+      <dc:creator><rdf:Seq><rdf:li>Alice &amp; Bob</rdf:li></rdf:Seq></dc:creator>
+      <dc:rights><rdf:Alt><rdf:li xml:lang="x-default">© 2026 Alice Studio</rdf:li></rdf:Alt></dc:rights>
+      <dc:description><rdf:Alt><rdf:li xml:lang="x-default">Bund sunset</rdf:li></rdf:Alt></dc:description>
+    </rdf:Description>
+  </rdf:RDF>
+</x:xmpmeta><?xpacket end="w"?>`
+    const xmpJpeg = buildJpegFromSegments([makeJpegApp1XmpSegment(xmpXml)])
+    const summary = await readExifFromBlob(
+      new Blob([xmpJpeg], { type: 'image/jpeg' }),
+      'image/jpeg',
+    )
+
+    expect(summary.camera).toBe('Sony ILCE-7M4')
+    expect(summary.artist).toBe('Alice & Bob')
+    expect(summary.copyright).toBe('© 2026 Alice Studio')
+    expect(summary.software).toBe('Adobe Lightroom Classic 14.0')
+    expect(summary.dateTaken).toBe('2026-12-30 10:20:30')
+    expect(summary.location).toBe('Shanghai')
+    expect(summary.description).toBe('Bund sunset')
+    expect(summary.gps).toBeDefined()
+    expect(summary.gps!.latitude).toBeCloseTo(31.2166667, 5)
+    expect(summary.gps!.longitude).toBeCloseTo(121.4666667, 5)
+    expect(summary.rawTagCount).toBe(10)
+
+    const verify = await verifyExportedBlob(
+      new Blob([xmpJpeg], { type: 'image/jpeg' }),
+      'image/jpeg',
+    )
+    expect(verify.status).toBe('residual')
+  })
+
+  it('extracts IPTC APP13 metadata including UTF-8 fields and verifies residual', async () => {
+    const iptcSeg = makeJpegApp13IptcSegment([
+      [80, '张三'],
+      [116, '© 2026 哞印'],
+      [90, 'Hangzhou'],
+      [120, 'West Lake'],
+      [55, '20261230'],
+      [60, '091530+0800'],
+      [65, 'PhotoMechanic'],
+    ])
+    const iptcJpeg = buildJpegFromSegments([iptcSeg])
+    const summary = await readExifFromBlob(
+      new Blob([iptcJpeg], { type: 'image/jpeg' }),
+      'image/jpeg',
+    )
+
+    expect(summary.artist).toBe('张三')
+    expect(summary.copyright).toBe('© 2026 哞印')
+    expect(summary.location).toBe('Hangzhou')
+    expect(summary.description).toBe('West Lake')
+    expect(summary.dateTaken).toBe('2026-12-30 09:15:30')
+    expect(summary.software).toBe('PhotoMechanic')
+    expect(summary.rawTagCount).toBe(7)
+
+    const verify = await verifyExportedBlob(
+      new Blob([iptcJpeg], { type: 'image/jpeg' }),
+      'image/jpeg',
+    )
+    expect(verify.status).toBe('residual')
+  })
+
+  it('handles PNG iTXt XMP (uncompressed & compressed), plain iTXt, zTXt, and Latin-1 tEXt', async () => {
+    const xmpXml = `<x:xmpmeta xmlns:x="adobe:ns:meta/">
+      <rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
+        <rdf:Description xmlns:dc="http://purl.org/dc/elements/1.1/"
+          xmlns:xmp="http://ns.adobe.com/xap/1.0/"
+          xmlns:exif="http://ns.adobe.com/exif/1.0/"
+          xmp:CreatorTool="Lightroom PNG"
+          xmp:CreateDate="2026-11-15T08:05:00Z"
+          exif:GPSLatitude="35,40.89N"
+          exif:GPSLongitude="139,46.02E">
+          <dc:creator><rdf:Seq><rdf:li>Ken</rdf:li></rdf:Seq></dc:creator>
+        </rdf:Description>
+      </rdf:RDF>
+    </x:xmpmeta>`
+
+    // Uncompressed iTXt-XMP PNG
+    const itxtXmpPng = new Blob(
+      [buildPngFromChunks([makePngItxtChunk('XML:com.adobe.xmp', xmpXml, false)])],
+      { type: 'image/png' },
+    )
+    const itxtSummary = await readExifFromBlob(itxtXmpPng, 'image/png')
+    expect(itxtSummary.artist).toBe('Ken')
+    expect(itxtSummary.software).toBe('Lightroom PNG')
+    expect(itxtSummary.dateTaken).toBe('2026-11-15 08:05:00')
+    expect(itxtSummary.gps).toBeDefined()
+    expect(itxtSummary.gps!.latitude).toBeCloseTo(35.6815, 4)
+    expect(itxtSummary.gps!.longitude).toBeCloseTo(139.767, 4)
+
+    // Compressed iTXt-XMP PNG
+    const compressedItxtPng = new Blob(
+      [buildPngFromChunks([makePngItxtChunk('XML:com.adobe.xmp', xmpXml, true)])],
+      { type: 'image/png' },
+    )
+    const compressedSummary = await readExifFromBlob(compressedItxtPng, 'image/png')
+    expect(compressedSummary.artist).toBe('Ken')
+    expect(compressedSummary.gps?.latitude).toBeCloseTo(35.6815, 4)
+
+    // Plain UTF-8 iTXt + zTXt + Latin-1 tEXt (0xA9 copyright sign)
+    const latin1Copyright = new Uint8Array([
+      ...new TextEncoder().encode('Copyright\0'),
+      0xa9,
+      ...new TextEncoder().encode(' 2026 Studio'),
+    ])
+    const mixedTextPng = new Blob(
+      [
+        buildPngFromChunks([
+          makePngItxtChunk('Author', '李四', false),
+          makePngZtxtChunk('Comment', 'Confidential internal draft'),
+          makePngChunk('tEXt', latin1Copyright),
+        ]),
+      ],
+      { type: 'image/png' },
+    )
+    const textSummary = await readExifFromBlob(mixedTextPng, 'image/png')
+    expect(textSummary.artist).toBe('李四')
+    expect(textSummary.copyright).toBe('© 2026 Studio')
+    expect(textSummary.description).toBe('Confidential internal draft')
+    expect(textSummary.rawTagCount).toBe(3)
+
+    expect((await verifyExportedBlob(mixedTextPng, 'image/png')).status).toBe('residual')
+    expect((await verifyExportedBlob(itxtXmpPng, 'image/png')).status).toBe('residual')
+  })
+
+  it('deduplicates cross-standard semantic duplicates in mixed EXIF + XMP + IPTC images', async () => {
+    const xmpXml = `<x:xmpmeta xmlns:x="adobe:ns:meta/">
+      <rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
+        <rdf:Description
+          xmlns:dc="http://purl.org/dc/elements/1.1/"
+          xmlns:xmp="http://ns.adobe.com/xap/1.0/"
+          xmlns:tiff="http://ns.adobe.com/tiff/1.0/"
+          tiff:Make="TestCamera"
+          tiff:Model="MooCam X100"
+          xmp:CreatorTool="Lightroom">
+          <dc:creator><rdf:Seq><rdf:li>Ivan</rdf:li></rdf:Seq></dc:creator>
+          <dc:rights><rdf:Alt><rdf:li xml:lang="x-default">© 2026 Ivan</rdf:li></rdf:Alt></dc:rights>
+        </rdf:Description>
+      </rdf:RDF>
+    </x:xmpmeta>`
+    const iptcSeg = makeJpegApp13IptcSegment([
+      [80, 'Ivan'],
+      [116, '© 2026 Ivan'],
+      [90, 'Beijing'],
+    ])
+    const mixedJpeg = buildJpegFromSegments([
+      makeJpegApp1ExifSegment(buildFourTagIfd0TiffPayload()),
+      makeJpegApp1XmpSegment(xmpXml),
+      iptcSeg,
+    ])
+    const summary = await readExifFromBlob(
+      new Blob([mixedJpeg], { type: 'image/jpeg' }),
+      'image/jpeg',
+    )
+
+    expect(summary.camera).toBe('TestCamera MooCam X100')
+    expect(summary.artist).toBe('Ivan')
+    expect(summary.copyright).toBe('© 2026 Ivan')
+    expect(summary.software).toBe('Lightroom')
+    expect(summary.location).toBe('Beijing')
+    // Make, Model, ModifyDate, Artist/creator/Byline(1), rights/CopyrightNotice(1), CreatorTool, City = 7
+    expect(summary.rawTagCount).toBe(7)
+  })
+
+  it('parses valid XMP/DMS GPS coordinates and safely rejects malformed GPS/XMP', async () => {
+    expect(parseGpsCoordinateValue('31,13.0N', 'lat')).toBeCloseTo(31.2166667, 5)
+    expect(parseGpsCoordinateValue('121,28.0E', 'lon')).toBeCloseTo(121.4666667, 5)
+    expect(parseGpsCoordinateValue('31,13,49.5N', 'lat')).toBeCloseTo(31.2304167, 5)
+    expect(parseGpsCoordinateValue('122,25,9.9W', 'lon')).toBeCloseTo(-122.4194167, 5)
+    expect(parseGpsCoordinateValue('33,52.1S', 'lat')).toBeCloseTo(-33.8683333, 5)
+    expect(parseGpsCoordinateValue(-33.8688, 'lat')).toBeCloseTo(-33.8688, 4)
+    expect(parseGpsCoordinateValue('31.2304N', 'lat')).toBeCloseTo(31.2304, 4)
+    expect(parseGpsCoordinateValue(`31°13'49.50" N`, 'lat')).toBeCloseTo(31.2304167, 5)
+
+    // Invalid coordinates safely ignored
+    expect(parseGpsCoordinateValue('95,0.0N', 'lat')).toBeUndefined()
+    expect(parseGpsCoordinateValue('181,0.0E', 'lon')).toBeUndefined()
+    expect(parseGpsCoordinateValue('31,65.0N', 'lat')).toBeUndefined()
+    expect(parseGpsCoordinateValue('31,13,65N', 'lat')).toBeUndefined()
+    expect(parseGpsCoordinateValue('31,13.0E', 'lat')).toBeUndefined()
+    expect(parseGpsCoordinateValue('121,28.0N', 'lon')).toBeUndefined()
+    expect(parseGpsCoordinateValue('-31,13.0N', 'lat')).toBeUndefined()
+    expect(parseGpsCoordinateValue('not-a-coord', 'lat')).toBeUndefined()
+    expect(parseGpsCoordinateValue('', 'lon')).toBeUndefined()
+
+    // Malformed XMP XML + invalid GPS in JPEG does not throw and ignores bad GPS
+    const malformedXmpJpeg = buildJpegFromSegments([
+      makeJpegApp1XmpSegment(
+        '<x:xmpmeta><rdf:RDF><rdf:Description exif:GPSLatitude="999,0N" exif:GPSLongitude="bad" dc:creator="Eve"',
+      ),
+    ])
+    const malformedSummary = await readExifFromBlob(
+      new Blob([malformedXmpJpeg], { type: 'image/jpeg' }),
+      'image/jpeg',
+    )
+    expect(malformedSummary.gps).toBeUndefined()
+
+    // Corrupted compressed PNG iTXt/zTXt degrades silently without crashing
+    const corruptZtxt = makePngChunk(
+      'zTXt',
+      new Uint8Array([...new TextEncoder().encode('Comment\0\0'), 0xff, 0x00, 0xaa]),
+    )
+    const corruptPng = new Blob([buildPngFromChunks([corruptZtxt])], {
+      type: 'image/png',
+    })
+    const corruptPngSummary = await readExifFromBlob(corruptPng, 'image/png')
+    expect(corruptPngSummary.fieldCount).toBe(0)
   })
 
   it('degrades silently on missing or corrupted EXIF and never calls full-file arrayBuffer', async () => {
@@ -523,6 +867,14 @@ describe('exif parsing, formatting, and export verification', () => {
         DateTime: '2026:12:31 20:00:00',
       }).dateTaken,
     ).toBe('2026-12-31 20:00:00')
+
+    // Zero placeholder dates are ignored
+    expect(
+      summarizeExifTags({
+        DateTimeOriginal: '0000:00:00 00:00:00',
+        CreateDate: '2026-12-30T10:20:30+08:00',
+      }).dateTaken,
+    ).toBe('2026-12-30 10:20:30')
 
     // Artist and Copyright sanitization & omission when empty
     const withAuthorAndCopyright = summarizeExifTags({
